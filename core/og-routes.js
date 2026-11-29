@@ -42,7 +42,7 @@ const ORDER_FINISHED  = ["bee", "kite", "ree", "wave", "cloud"];
 
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
-  if (!s || s === "auto") return "auto";
+  if (!s || s === "auto" || s === "default") return "auto";
   if (s === "ree" || s === "reanime") return "ree";
   if (s === "bee" || s === "zoko" || s === "hianime") return "bee";
   if (s === "gg" || s === "animegg") return "gg";
