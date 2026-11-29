@@ -124,7 +124,7 @@ export async function getOgEpisodes(anilistId) {
     return { episodes: [], ttlSec: 60 };
   }
 
-  const cacheKey = `og:eps:v2:${id}`;
+  const cacheKey = `og:eps:v3:${id}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) {
     const viewsMap = await getAnimeViewsMap(id).catch(() => new Map());
@@ -247,10 +247,6 @@ export async function getOgEpisodes(anilistId) {
 
     let img = az?.image || "";
     if (!img && tm?.image) img = tm.image;
-    if (!img && re?.thumbnail) img = re.thumbnail;
-    if (!img && pm?.thumbnail) {
-      img = pm.thumbnail.startsWith("/") ? `https://anipm.pk${pm.thumbnail}` : pm.thumbnail;
-    }
     if (!img) img = fallbackArt;
 
     const airDate = az?.airDate || pm?.aired || re?.aired || null;

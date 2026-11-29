@@ -7,6 +7,7 @@
  * - Smart Caching: FINISHED = 30d, RELEASING = 1h (clamped to nextAiringEpisode), Recent = 30m
  */
 import { getAsync, setAsync, isFresh } from "./smartcache.js";
+import { getOgEpisodes } from "./og-episodes.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const ANILIST_GQL = "https://graphql.anilist.co";
@@ -145,9 +146,9 @@ function normalizeCard(m) {
     genres: Array.isArray(m.genres) ? m.genres : [],
     cover_image: {
       extraLarge: cover,
-      large: m.coverImage?.large || cover,
-      medium: m.coverImage?.medium || cover,
-      small: m.coverImage?.medium || cover,
+      large: cover,
+      medium: m.coverImage?.large || cover,
+      small: m.coverImage?.large || m.coverImage?.medium || cover,
       color: m.coverImage?.color || null,
     },
     img: cover,
@@ -190,7 +191,7 @@ const CARD_FIELDS = `
 `;
 
 export async function getOgHome() {
-  const cacheKey = "og:home:v2";
+  const cacheKey = "og:home:v3";
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -236,7 +237,7 @@ export async function getOgHome() {
   };
 
   if (payload.trending.length) {
-    await setAsync(cacheKey, payload, 10 * 60_000);
+    await setAsync(cacheKey, payload, 24 * 60 * 60_000);
   }
   return payload;
 }
@@ -401,7 +402,7 @@ export async function getOgAnimeInfo(anilistId) {
 export async function getOgRecent(page = 1, perPage = 12) {
   const p = Math.max(1, Number(page) || 1);
   const limit = Math.min(30, Math.max(1, Number(perPage) || 12));
-  const cacheKey = `og:recent:v1:${p}:${limit}`;
+  const cacheKey = `og:recent:v4:${p}:${limit}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -492,18 +493,37 @@ export async function getOgRecent(page = 1, perPage = 12) {
     } catch {}
   }
 
-  const results = merged.slice(0, limit).map((item) => {
+  const sliced = merged.slice(0, limit);
+  const epLookupResults = await Promise.allSettled(
+    sliced.map((item) =>
+      Promise.race([
+        getOgEpisodes(item.anilistId),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 3500)),
+      ])
+    )
+  );
+
+  const results = sliced.map((item, idx) => {
     const card = aniMap.get(Number(item.anilistId));
     const cover = card?.img || item.fallbackCover || "";
-    const banner = card?.banner_image || item.fallbackBanner || cover;
+    const banner = card?.banner_image || cover;
+    const epNum = Number(item.epNum);
+    const epData = epLookupResults[idx]?.status === "fulfilled" ? epLookupResults[idx].value?.episodes : null;
+    const matchedEp = Array.isArray(epData) ? epData.find((e) => Number(e.ep_num || e.number) === epNum) : null;
+    const isRealEpThumb = (u) => typeof u === "string" && (u.includes("thetvdb.com") || u.includes("image.tmdb.org"));
+    const epImage =
+      (isRealEpThumb(matchedEp?.img) ? matchedEp.img : "") ||
+      banner ||
+      cover;
     return {
       id: String(item.anilistId),
       anilist_id: Number(item.anilistId),
       mal_id: card?.mal_id || Number(item.anilistId),
       type: "anime",
       aired_at: Number.isFinite(item.airedAt) ? item.airedAt : Date.now(),
-      ep_num: Number(item.epNum),
-      ep_name: item.epTitle || `Episode ${item.epNum}`,
+      ep_num: epNum,
+      ep_name: item.epTitle || matchedEp?.name || `Episode ${epNum}`,
+      ep_image: epImage,
       title: card?.title || { romaji: item.fallbackTitle || "Untitled", english: item.fallbackTitle || "Untitled", native: "" },
       status: card?.status || "RELEASING",
       is_adult: false,
@@ -516,7 +536,7 @@ export async function getOgRecent(page = 1, perPage = 12) {
       banner_image: banner,
       sub: item.sub,
       dub: item.dub,
-      views: 0,
+      views: matchedEp?.views || 0,
     };
   });
 

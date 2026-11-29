@@ -37,8 +37,8 @@ const SERVER_META = {
   cloud: { id: "cloud",   name: "cloud", tip: "Embed Player, Soft Sub, DL" },
 };
 
-const ORDER_RELEASING = ["ree", "bee", "gg", "wave", "kite", "cloud"];
-const ORDER_FINISHED  = ["bee", "kite", "gg", "ree", "wave", "cloud"];
+const ORDER_RELEASING = ["ree", "bee", "wave", "kite", "cloud"];
+const ORDER_FINISHED  = ["bee", "kite", "ree", "wave", "cloud"];
 
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
@@ -258,7 +258,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
   // 0c. Home & Rails
   if (path === "/api/anime/home" || path === "/api/home" || path === "/home") {
     const home = await getOgHome();
-    return jsonWithHeaders(home, 200, cdnCacheHeaders(600, 300, 1800));
+    return jsonWithHeaders(home, 200, cdnCacheHeaders(86400, 1800, 86400));
   }
 
   const railMap = {
@@ -270,7 +270,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
   };
   if (railMap[path]) {
     const home = await getOgHome();
-    return jsonWithHeaders(home[railMap[path]] || [], 200, cdnCacheHeaders(600, 300, 1800));
+    return jsonWithHeaders(home[railMap[path]] || [], 200, cdnCacheHeaders(86400, 1800, 86400));
   }
 
   // 0d. Recent Infinite Episodes
