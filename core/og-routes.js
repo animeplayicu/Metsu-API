@@ -1,0 +1,455 @@
+/**
+ * OG Animetsu Compatibility Routes for Metsu-API
+ * - GET /api/anime/servers/:id/:ep   (Dynamic RELEASING vs FINISHED ordering)
+ * - GET /api/anime/oppai/:id/:ep     (Unified normalized stream + subtitles + skips)
+ * - GET /api/anime/dl/:id/:ep        (Pahe + ReAnime FlixCloud /d/ downloads, 1-month CDN cache)
+ * - GET /downloads/:id/:ep           (Alias with ?audio=sub|dub)
+ * - GET /downloads/:id/:audio/:ep    (RESTful alias)
+ */
+import { getMedia } from "./anilist.js";
+import { getEpisodeDownloads, ONE_MONTH_SEC } from "./downloads.js";
+import { getOgEpisodes, getAudioAvailability } from "./og-episodes.js";
+import { handleEpisodeViews } from "./views.js";
+import {
+  FILTER_ENUMS,
+  THIRTY_DAYS_SEC,
+  getOgHome,
+  getOgAnimeInfo,
+  getOgRecent,
+  getOgSearch,
+  getOgSchedule,
+  getOgRandom,
+} from "./og-catalog.js";
+import proxyHandler from "../proxy/_worker.js";
+import reanimeHandler from "../providers/reanime.js";
+import zokoHandler from "../providers/zoko.js";
+import animeggHandler from "../providers/animegg.js";
+import aniwavesHandler from "../providers/aniwaves.js";
+import anipmbetaHandler from "../providers/anipmbeta.js";
+import { getAsync, setAsync, isFresh, WATCH_TTL } from "./smartcache.js";
+
+const SERVER_META = {
+  ree:   { id: "ree",     name: "ree",   tip: "Soft Sub, Fast, Multi Quality" },
+  bee:   { id: "bee",     name: "bee",   tip: "Soft Sub, Multi Quality (Zoko)" },
+  gg:    { id: "animegg", name: "gg",    tip: "Hard Sub, Multi Quality" },
+  wave:  { id: "wave",    name: "wave",  tip: "Soft & Hard, Multi Audio" },
+  kite:  { id: "kite",    name: "kite",  tip: "Soft Sub, Fast, Multi Quality" },
+  cloud: { id: "cloud",   name: "cloud", tip: "Embed Player, Soft Sub, DL" },
+};
+
+const ORDER_RELEASING = ["ree", "bee", "gg", "wave", "kite", "cloud"];
+const ORDER_FINISHED  = ["bee", "kite", "gg", "ree", "wave", "cloud"];
+
+function normalizeServerKey(raw) {
+  const s = String(raw || "").toLowerCase().trim();
+  if (!s || s === "auto") return "auto";
+  if (s === "ree" || s === "reanime") return "ree";
+  if (s === "bee" || s === "zoko" || s === "hianime") return "bee";
+  if (s === "gg" || s === "animegg") return "gg";
+  if (s === "wave" || s === "aniwaves") return "wave";
+  if (s === "kite" || s === "anipmbeta" || s === "anipm" || s === "pm") return "kite";
+  if (s === "cloud" || s === "flixcloud") return "cloud";
+  return s;
+}
+
+function buildInternalRequest(baseUrl, pathname) {
+  const u = new URL(baseUrl);
+  u.pathname = pathname;
+  u.search = "";
+  return new Request(u.toString(), {
+    method: "GET",
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+      "Origin": "https://animetsu.site",
+      "Referer": "https://animetsu.site/",
+    },
+  });
+}
+
+function absUrl(u, origin) {
+  if (!u || typeof u !== "string") return "";
+  if (u.startsWith("/")) return `${origin}${u}`;
+  if (u.startsWith("http://api.animetsu.site")) return u.replace(/^http:\/\//i, "https://");
+  return u;
+}
+
+function normalizeSubs(rawSubs, origin) {
+  if (!Array.isArray(rawSubs)) return [];
+  return rawSubs
+    .filter((s) => s && s.kind !== "thumbnails" && (s.url || s.file || s.proxied_url))
+    .map((s) => {
+      const u = absUrl(s.proxied_url || s.url || s.file || "", origin);
+      const label = s.label || s.name || s.lang || "English";
+      return {
+        url: u,
+        label,
+        lang: s.lang || s.srclang || label,
+        default: !!s.default || label.toLowerCase().includes("eng"),
+      };
+    })
+    .filter((s) => !!s.url);
+}
+
+function normalizeSkips(data) {
+  const intro = (data?.intro && data.intro.start != null)
+    ? data.intro
+    : (data?.intro_start != null ? { start: data.intro_start, end: data.intro_end } : (data?.streams?.[0]?.intro || null));
+  const outro = (data?.outro && data.outro.start != null)
+    ? data.outro
+    : (data?.outro_start != null ? { start: data.outro_start, end: data.outro_end } : (data?.streams?.[0]?.outro || null));
+  if (!intro && !outro) return { skips: null, intro: null, outro: null };
+  return { skips: { intro, outro }, intro, outro };
+}
+
+async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
+  const origin = new URL(requestUrl).origin.replace(/^http:\/\/api\.animetsu\.site/i, "https://api.animetsu.site");
+  const effectiveOrigin = origin.includes("localhost") ? origin : "https://api.animetsu.site";
+
+  if (key === "cloud") {
+    const flixUrl = `https://reanime.cz/api/flix/${encodeURIComponent(id)}/${ep}`;
+    let data = null;
+    try {
+      const r = await fetch(flixUrl, { signal: AbortSignal.timeout(7000) });
+      if (r.ok) data = await r.json();
+    } catch {}
+    if (!data?.servers?.length) {
+      const r2 = await fetch(`https://anivexa-proxy.apiplay.workers.dev/?url=${encodeURIComponent(flixUrl)}`, { signal: AbortSignal.timeout(8000) });
+      if (r2.ok) data = await r2.json();
+    }
+    const servers = Array.isArray(data?.servers) ? data.servers : [];
+    const byAudio = servers.filter((s) => String(s.dataType || "").toLowerCase() === audio);
+    const chosen = (byAudio.find((s) => s.serverName === "HD-1") || byAudio[0]) || (audio === "sub" ? servers[0] : null);
+    if (!chosen?.dataLink) return null;
+    const u = new URL(chosen.dataLink);
+    if (!u.searchParams.has("v")) u.searchParams.set("v", "2");
+    if (audio === "dub") u.searchParams.set("a", "1");
+    else u.searchParams.delete("a");
+    return {
+      headers: { Referer: "https://flixcloud.cc/" },
+      sources: [{ url: u.toString(), type: "iframe", quality: "1080p" }],
+      subtitles: [],
+      subs: [],
+      skips: null,
+      intro: null,
+      outro: null,
+      server: "cloud",
+    };
+  }
+
+  let res;
+  if (key === "ree") {
+    res = await reanimeHandler.fetch(buildInternalRequest(requestUrl, `/watch/${id}/${audio}/${ep}`), env);
+  } else if (key === "bee") {
+    res = await zokoHandler.fetch(buildInternalRequest(requestUrl, `/watch/zoko/${id}/${audio}/zoko-${ep}`), env);
+  } else if (key === "gg") {
+    res = await animeggHandler.fetch(buildInternalRequest(requestUrl, `/watch/animegg/${id}/${audio}/animegg-${ep}`), env);
+  } else if (key === "wave") {
+    res = await aniwavesHandler.fetch(buildInternalRequest(requestUrl, `/watch/aniwaves/${id}/${audio}/aniwaves-${ep}`), env);
+  } else if (key === "kite") {
+    res = await anipmbetaHandler.fetch(buildInternalRequest(requestUrl, `/watch/anipmbeta/${id}/${audio}/anipmbeta-${ep}`), env);
+  } else {
+    return null;
+  }
+
+  if (!res || !res.ok) return null;
+  const data = await res.json().catch(() => null);
+  if (!data || data.error) return null;
+
+  const isMp4 = key === "gg";
+  const streamCandidates = Array.isArray(data.streams) ? data.streams : [];
+  let sources = [];
+
+  if (isMp4) {
+    sources = streamCandidates
+      .filter((s) => s.type === "mp4" && (s.proxied_url || s.url))
+      .map((s) => ({
+        url: absUrl(s.proxied_url || s.url, effectiveOrigin),
+        quality: s.quality || "720p",
+        type: "video/mp4",
+        old_hls: false,
+      }));
+    if (!sources.length && (data.proxied_stream_url || data.stream_url)) {
+      sources = [{
+        url: absUrl(data.proxied_stream_url || data.stream_url, effectiveOrigin),
+        quality: "720p",
+        type: "video/mp4",
+        old_hls: false,
+      }];
+    }
+  } else {
+    const primaryUrl = absUrl(
+      data.proxied_stream_url || data.stream_url || streamCandidates[0]?.proxied_url || streamCandidates[0]?.url || "",
+      effectiveOrigin
+    );
+    if (primaryUrl) {
+      sources = [{
+        url: primaryUrl,
+        quality: streamCandidates[0]?.quality || "1080p",
+        type: "video/mpegurl",
+        old_hls: true,
+      }];
+    }
+  }
+
+  if (!sources.length) return null;
+
+  const subs = normalizeSubs(data.subtitles || data.tracks || streamCandidates[0]?.subtitles, effectiveOrigin);
+  const { skips, intro, outro } = normalizeSkips(data);
+  const refererMap = {
+    ree: "https://flixcloud.cc/",
+    bee: "https://zokoanime.video/",
+    gg: "https://www.animegg.org/",
+    wave: "https://aniwaves.to/",
+    kite: "https://anipm.to/",
+  };
+
+  return {
+    headers: { Referer: data.referer || refererMap[key] || "https://animetsu.site/" },
+    sources,
+    subtitles: subs,
+    subs,
+    skips,
+    intro,
+    outro,
+    server: SERVER_META[key]?.id || key,
+  };
+}
+
+function cdnCacheHeaders(edgeSec, browserSec = 300, swrSec = 600) {
+  const b = Math.min(browserSec, edgeSec);
+  const edgeVal = swrSec > 0
+    ? `public, max-age=${edgeSec}, stale-while-revalidate=${swrSec}`
+    : `public, max-age=${edgeSec}`;
+  return {
+    "Cache-Control": `public, max-age=${b}, s-maxage=${edgeSec}, stale-while-revalidate=${swrSec}`,
+    "CDN-Cache-Control": edgeVal,
+    "Cloudflare-CDN-Cache-Control": edgeVal,
+  };
+}
+
+function jsonWithHeaders(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data, null, 2), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      ...extraHeaders,
+    },
+  });
+}
+
+export async function handleOgRoutes(request, env, rawPath, url) {
+  // Support both /api/* and OG /v2/api/* prefixes seamlessly
+  const path = rawPath.replace(/^\/v2(?=\/api\/)/, "");
+
+  // 0a. Filter enums (30-day CDN cache)
+  const enumKey = path.match(/^\/api\/(genres|formats|statuses|seasons|sorts)\/?$/)?.[1];
+  if (enumKey && FILTER_ENUMS[enumKey]) {
+    return jsonWithHeaders(FILTER_ENUMS[enumKey], 200, cdnCacheHeaders(THIRTY_DAYS_SEC, 86400, 86400));
+  }
+
+  // 0b. Proxy aliases (/api/proxy/hls, /api/proxy/subtitle -> /proxy)
+  if (path === "/api/proxy/hls" || path === "/api/proxy/subtitle") {
+    const proxiedUrl = new URL(request.url);
+    proxiedUrl.pathname = "/proxy";
+    return proxyHandler.fetch(new Request(proxiedUrl.toString(), { method: request.method, headers: request.headers }), env);
+  }
+
+  // 0c. Home & Rails
+  if (path === "/api/anime/home" || path === "/api/home" || path === "/home") {
+    const home = await getOgHome();
+    return jsonWithHeaders(home, 200, cdnCacheHeaders(600, 300, 1800));
+  }
+
+  const railMap = {
+    "/api/trending": "trending",
+    "/api/season": "seasonal",
+    "/api/popular": "popular",
+    "/api/top-rated": "top",
+    "/api/upcoming": "upcoming",
+  };
+  if (railMap[path]) {
+    const home = await getOgHome();
+    return jsonWithHeaders(home[railMap[path]] || [], 200, cdnCacheHeaders(600, 300, 1800));
+  }
+
+  // 0d. Recent Infinite Episodes
+  if (path === "/api/anime/recent" || path === "/api/recent" || path === "/recent") {
+    const page = url.searchParams.get("page") || 1;
+    const perPage = url.searchParams.get("per_page") || url.searchParams.get("limit") || 12;
+    const recent = await getOgRecent(page, perPage);
+    return jsonWithHeaders(recent, 200, recent.results?.length
+      ? cdnCacheHeaders(1800, 300, 3600)
+      : { "Cache-Control": "no-store" }
+    );
+  }
+
+  // 0e. Search & Browse
+  if (path === "/api/anime/search" || path === "/api/search" || path === "/search") {
+    const search = await getOgSearch({
+      query: url.searchParams.get("query") || url.searchParams.get("q") || "",
+      page: url.searchParams.get("page") || 1,
+      per_page: url.searchParams.get("per_page") || url.searchParams.get("limit") || 20,
+      sort: url.searchParams.get("sort") || "POPULARITY_DESC",
+      season: url.searchParams.get("season") || "",
+      year: url.searchParams.get("year") || "",
+      status: url.searchParams.get("status") || "",
+      genres: url.searchParams.get("genres") || url.searchParams.get("genre") || "",
+      format: url.searchParams.get("format") || "",
+      tags: url.searchParams.get("tags") || "",
+      country: url.searchParams.get("country") || "",
+      source: url.searchParams.get("source") || "",
+    });
+    return jsonWithHeaders(search, 200, cdnCacheHeaders(300, 180, 600));
+  }
+
+  // 0f. Schedule & Random
+  if (path === "/api/anime/schedule" || path === "/api/schedule" || path === "/schedule") {
+    const schedule = await getOgSchedule(url.searchParams.get("date"));
+    return jsonWithHeaders(schedule, 200, cdnCacheHeaders(900, 300, 1800));
+  }
+
+  if (path === "/api/anime/random" || path === "/api/random" || path === "/random") {
+    const picked = await getOgRandom();
+    return jsonWithHeaders(picked, 200, { "Cache-Control": "no-store" });
+  }
+
+  // 0g. Anime Info: /api/anime/info/:id or /api/anime/:id
+  let m =
+    path.match(/^\/(?:api\/anime\/)?info\/(\d+)\/?$/) ||
+    path.match(/^\/api\/anime\/(\d+)\/?$/);
+  if (m) {
+    const { info, ttlSec } = await getOgAnimeInfo(m[1]);
+    if (!info) return jsonWithHeaders({ error: "Anime not found" }, 404, { "Cache-Control": "no-store" });
+    return jsonWithHeaders(info, 200, {
+      "Cache-Control": `public, max-age=${Math.min(ttlSec, 3600)}, s-maxage=${ttlSec}, stale-while-revalidate=300`,
+      "CDN-Cache-Control": `public, max-age=${ttlSec}`,
+      "Cloudflare-CDN-Cache-Control": `public, max-age=${ttlSec}`,
+    });
+  }
+
+  // 0h. /api/anime/eps/:id or /api/anime/:id/episodes
+  m =
+    path.match(/^\/(?:api\/anime\/)?eps\/(\d+)\/?$/) ||
+    path.match(/^\/api\/anime\/(\d+)\/episodes\/?$/);
+  if (m) {
+    const id = m[1];
+    const { episodes, ttlSec } = await getOgEpisodes(id);
+    const cacheHeaders = episodes.length > 0
+      ? {
+          "Cache-Control": `public, max-age=${Math.min(ttlSec, 3600)}, s-maxage=${ttlSec}, stale-while-revalidate=300`,
+          "CDN-Cache-Control": `public, max-age=${ttlSec}`,
+          "Cloudflare-CDN-Cache-Control": `public, max-age=${ttlSec}`,
+        }
+      : { "Cache-Control": "no-store" };
+    return jsonWithHeaders(episodes, 200, cacheHeaders);
+  }
+
+  // 0h-2. Sub/Dub Availability: /api/anime/audio/:id(/:ep) or /api/anime/subdub/:id(/:ep)
+  m = path.match(/^\/(?:api\/anime\/)?(?:audio|subdub)\/(\d+)(?:\/(\d+))?\/?$/);
+  if (m) {
+    const [, id, ep] = m;
+    const data = await getAudioAvailability(id, ep || null);
+    const { ttlSec, ...body } = data;
+    return jsonWithHeaders(body, 200, cdnCacheHeaders(ttlSec, 3600, 300));
+  }
+
+  // 0i. Episode Views: GET/POST /api/anime/views/:id/:ep
+  m = path.match(/^\/(?:api\/anime\/)?views\/(\d+)\/(\d+)\/?$/);
+  if (m) {
+    const [, id, ep] = m;
+    const isPost = request.method === "POST";
+    const forceHit = url.searchParams.get("hit") === "1";
+    const noCount = url.searchParams.get("nocount") === "1";
+    const shouldIncrement = (isPost || forceHit) && !noCount;
+    const res = await handleEpisodeViews(id, ep, shouldIncrement);
+    return jsonWithHeaders(res, 200, shouldIncrement
+      ? { "Cache-Control": "no-store" }
+      : { "Cache-Control": "public, max-age=30, s-maxage=60" }
+    );
+  }
+
+  // 1. /api/anime/servers/:id/:ep or /servers/:id/:ep
+  m = path.match(/^\/(?:api\/anime\/)?servers\/(\d+)(?:\/(\d+))?\/?$/);
+  if (m) {
+    const id = m[1];
+    const media = await getMedia(id).catch(() => null);
+    const isFinished = String(media?.status || "").toUpperCase() === "FINISHED";
+    const order = isFinished ? ORDER_FINISHED : ORDER_RELEASING;
+    const servers = order.map((key, idx) => ({
+      ...SERVER_META[key],
+      default: idx === 0,
+    }));
+    return jsonWithHeaders(servers, 200, cdnCacheHeaders(900, 300, 600));
+  }
+
+  // 2. /api/anime/oppai/:id/:ep or /oppai/:id/:ep or /api/anime/:id/watch/:ep or /api/watch?id=...&ep=...
+  m =
+    path.match(/^\/(?:api\/anime\/)?oppai\/(\d+)\/(\d+)\/?$/) ||
+    path.match(/^\/api\/anime\/(\d+)\/watch\/(\d+)\/?$/);
+  if (!m && path === "/api/watch" && url.searchParams.get("id")) {
+    m = [path, url.searchParams.get("id"), url.searchParams.get("ep") || "1"];
+  }
+  if (m) {
+    const [, id, ep] = m;
+    const audio = (url.searchParams.get("source_type") || url.searchParams.get("audio") || "sub").toLowerCase() === "dub" ? "dub" : "sub";
+    const reqServer = normalizeServerKey(url.searchParams.get("server") || url.searchParams.get("s") || "auto");
+
+    let order;
+    if (reqServer === "auto") {
+      const media = await getMedia(id).catch(() => null);
+      const isFinished = String(media?.status || "").toUpperCase() === "FINISHED";
+      order = isFinished ? ORDER_FINISHED : ORDER_RELEASING;
+    } else {
+      order = [reqServer];
+    }
+
+    const cacheKey = `og:oppai:${id}:${ep}:${audio}:${reqServer}`;
+    const cached = await getAsync(cacheKey);
+    if (cached && isFresh(cached)) {
+      return jsonWithHeaders(cached.data, 200, cdnCacheHeaders(600, 300, 300));
+    }
+
+    for (const key of order) {
+      try {
+        const result = await resolveSingleProvider(key, id, ep, audio, request.url, env);
+        if (result && result.sources?.length) {
+          await setAsync(cacheKey, result, WATCH_TTL);
+          return jsonWithHeaders(result, 200, cdnCacheHeaders(600, 300, 300));
+        }
+      } catch {}
+    }
+
+    return jsonWithHeaders({
+      headers: {},
+      sources: [],
+      subtitles: [],
+      error: `No ${audio} source found`,
+    }, 200, { "Cache-Control": "no-store" });
+  }
+
+  // 3. /api/anime/dl/:id/:ep | /downloads/:id/:ep | /downloads/:id/:audio/:ep
+  m =
+    path.match(/^\/(?:api\/anime\/)?(?:dl|downloads)\/(\d+)\/(sub|dub)\/(\d+)\/?$/i) ||
+    path.match(/^\/(?:api\/anime\/)?(?:dl|downloads)\/(\d+)\/(\d+)\/?$/i);
+  if (m) {
+    const isWithAudio = m.length === 4;
+    const id = m[1];
+    const audio = isWithAudio ? m[2].toLowerCase() : (url.searchParams.get("source_type") || url.searchParams.get("audio") || "sub").toLowerCase();
+    const ep = isWithAudio ? m[3] : m[2];
+
+    const data = await getEpisodeDownloads(id, ep, audio);
+    const hasLinks = Array.isArray(data.downloads) && data.downloads.length > 0;
+    const cacheHeaders = hasLinks
+      ? {
+          "Cache-Control": `public, max-age=3600, s-maxage=${ONE_MONTH_SEC}, stale-while-revalidate=86400`,
+          "CDN-Cache-Control": `public, max-age=${ONE_MONTH_SEC}`,
+          "Cloudflare-CDN-Cache-Control": `public, max-age=${ONE_MONTH_SEC}`,
+        }
+      : { "Cache-Control": "no-store" };
+
+    return jsonWithHeaders(data, 200, cacheHeaders);
+  }
+
+  return null;
+}

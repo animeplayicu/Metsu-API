@@ -576,13 +576,13 @@ async function handleStream3(anilistId, audio, epNum, request = null, env = {}) 
           }
           return line;
         }).join("\n");
+        const outHeaders = new Headers(proxyResponse.headers);
+        outHeaders.set("Access-Control-Allow-Origin", "*");
+        outHeaders.set("Cache-Control", "public, max-age=1800");
+        outHeaders.delete("content-length");
         return new Response(rewritten, {
           status: proxyResponse.status,
-          headers: {
-            ...Object.fromEntries(proxyResponse.headers.entries()),
-            "Access-Control-Allow-Origin": "*",
-            "Cache-Control": "public, max-age=1800"
-          }
+          headers: outHeaders
         });
       }
     }

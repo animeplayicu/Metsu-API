@@ -19,19 +19,132 @@ const ALLOWED_DOMAINS = [
   "aniflix.us",
   "localhost",
   "127.0.0.1",
-  "flixcloud.cc",
-  "reanime.to",
-  "anidream.to",
-  "beta.cno.to",
-  "cno.to",
-  "ani.pm",
 ];
 
 function isOriginAllowed(originOrReferer) {
-  if (!originOrReferer) return true;
+  if (!originOrReferer) return false;
   try {
     const host = new URL(originOrReferer).hostname.toLowerCase();
     return ALLOWED_DOMAINS.some((d) => host === d || host.endsWith("." + d));
+  } catch {
+    return false;
+  }
+}
+
+function getProxySecret(env = {}) {
+  return env?.PROXY_SECRET || (typeof process !== "undefined" ? process.env?.PROXY_SECRET : "") || "";
+}
+
+const _hmacKeyCache = new Map();
+async function getHmacKey(secret) {
+  if (_hmacKeyCache.has(secret)) return _hmacKeyCache.get(secret);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"]
+  );
+  _hmacKeyCache.set(secret, key);
+  return key;
+}
+
+function toHex(buf) {
+  const bytes = new Uint8Array(buf);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+function fromHex(hex) {
+  if (typeof hex !== "string" || hex.length === 0 || hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
+    return null;
+  }
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function hmacSignHex(secret, message) {
+  const key = await getHmacKey(secret);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
+  return toHex(sig);
+}
+
+async function hmacVerifyHex(secret, message, sigHex) {
+  const sigBytes = fromHex(sigHex);
+  if (!sigBytes) return false;
+  const key = await getHmacKey(secret);
+  return crypto.subtle.verify("HMAC", key, sigBytes, new TextEncoder().encode(message));
+}
+
+function timingSafeEqualStr(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export async function signProxyUrl(proxyUrlOrPath, secret) {
+  if (!secret || typeof proxyUrlOrPath !== "string") return proxyUrlOrPath;
+  const isRelative = proxyUrlOrPath.startsWith("/");
+  const u = new URL(proxyUrlOrPath, "http://proxy.local");
+  const target = u.searchParams.get("url") || u.searchParams.get("target") || u.searchParams.get("src");
+  if (!target) return proxyUrlOrPath;
+  const sig = await hmacSignHex(secret, target);
+  u.searchParams.delete("exp");
+  u.searchParams.set("sig", sig);
+  return isRelative ? `${u.pathname}${u.search}` : u.toString();
+}
+
+function isPrivateOrBlockedHost(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "::"
+  ) {
+    return true;
+  }
+  // IPv6 link-local (fe80::/10) & unique-local (fc00::/7)
+  if (host.includes(":")) {
+    if (/^(fe[89ab][0-9a-f]|f[cd][0-9a-f]{2}|::ffff:)/i.test(host)) return true;
+  }
+  // IPv4 private / loopback / link-local / metadata ranges
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [, a, b] = ipv4.map(Number);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isTargetUrlSafe(urlStr) {
+  try {
+    const parsed = new URL(urlStr);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (isPrivateOrBlockedHost(parsed.hostname)) return false;
+    return true;
   } catch {
     return false;
   }
@@ -285,7 +398,7 @@ function detectDefaultHeaders(targetUrl) {
   };
 }
 
-function buildProxiedUrl(proxyOrigin, targetUrlStr, context) {
+async function buildProxiedUrl(proxyOrigin, targetUrlStr, context) {
   const u = new URL(proxyOrigin);
   u.pathname = context.pathname || "/";
   u.searchParams.set("url", targetUrlStr);
@@ -296,13 +409,16 @@ function buildProxiedUrl(proxyOrigin, targetUrlStr, context) {
   if (context.ua && context.ua !== DEFAULT_UA) u.searchParams.set("ua", context.ua);
   if (context.customHeaders) u.searchParams.set("headers", context.customHeaders);
 
+  if (context.secret) {
+    return signProxyUrl(u.toString(), context.secret);
+  }
   return u.toString();
 }
 
 /**
  * Rewrite M3U8 playlist content line-by-line
  */
-function rewriteM3U8(content, baseUrl, proxyOrigin, context) {
+async function rewriteM3U8(content, baseUrl, proxyOrigin, context) {
   const lines = content.split(/\r?\n/);
   const output = [];
 
@@ -316,22 +432,24 @@ function rewriteM3U8(content, baseUrl, proxyOrigin, context) {
     if (trimmed.startsWith("#")) {
       // Tags with URI="..." (e.g. #EXT-X-KEY, #EXT-X-MEDIA, #EXT-X-MAP, #EXT-X-PRELOAD-HINT)
       if (trimmed.includes('URI="')) {
-        line = line.replace(/URI="([^"]+)"/g, (_, uri) => {
+        const matches = [...line.matchAll(/URI="([^"]+)"/g)];
+        let updated = line;
+        for (const m of matches) {
+          const uri = m[1];
           try {
             const absolute = new URL(uri, baseUrl).href;
-            const proxied = buildProxiedUrl(proxyOrigin, absolute, context);
-            return `URI="${proxied}"`;
-          } catch {
-            return `URI="${uri}"`;
-          }
-        });
+            const proxied = await buildProxiedUrl(proxyOrigin, absolute, context);
+            updated = updated.replace(`URI="${uri}"`, `URI="${proxied}"`);
+          } catch {}
+        }
+        line = updated;
       }
       output.push(line);
     } else {
       // Segment or child playlist URL
       try {
         const absolute = new URL(trimmed, baseUrl).href;
-        const proxied = buildProxiedUrl(proxyOrigin, absolute, context);
+        const proxied = await buildProxiedUrl(proxyOrigin, absolute, context);
         output.push(proxied);
       } catch {
         output.push(line);
@@ -424,26 +542,56 @@ async function handleCnoLibrary(request, reqUrl, env = {}, ctx = null) {
  */
 async function handleRequest(request, env = {}, ctx = null) {
   const corsHeaders = getDynamicCorsHeaders(request);
+  const proxySecret = getProxySecret(env);
 
-  // Validate Origin and Referer
   const reqOrigin = request.headers.get("origin") || request.headers.get("Origin");
   const reqReferer = request.headers.get("referer") || request.headers.get("Referer");
-  if ((reqOrigin && !isOriginAllowed(reqOrigin)) || (reqReferer && !isOriginAllowed(reqReferer))) {
-    return new Response(JSON.stringify({ error: "Forbidden: Unauthorized domain" }), {
-      status: 403,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "null",
-      },
-    });
-  }
 
   // Handle CORS preflight
   if (request.method === "OPTIONS") {
+    if (reqOrigin && !isOriginAllowed(reqOrigin)) {
+      return new Response(JSON.stringify({ error: "Forbidden: Unauthorized domain" }), {
+        status: 403,
+        headers: {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "null",
+        },
+      });
+    }
     return new Response(null, {
       status: 204,
       headers: corsHeaders,
     });
+  }
+
+  // Optional internal server-to-server secret header
+  const internalSecret = request.headers.get("x-proxy-secret") || "";
+  const hasValidInternalSecret = Boolean(proxySecret && internalSecret && timingSafeEqualStr(internalSecret, proxySecret));
+
+  if (!hasValidInternalSecret) {
+    // Block direct browser address-bar navigation / document loads
+    const fetchMode = (request.headers.get("sec-fetch-mode") || "").toLowerCase();
+    const fetchDest = (request.headers.get("sec-fetch-dest") || "").toLowerCase();
+    if (fetchMode === "navigate" || fetchDest === "document") {
+      return new Response(JSON.stringify({ error: "Forbidden: Direct browser access is not allowed" }), {
+        status: 403,
+        headers: {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "null",
+        },
+      });
+    }
+
+    // Strict Origin and Referer check (reject when both are missing or either is unauthorized)
+    if ((!reqOrigin && !reqReferer) || (reqOrigin && !isOriginAllowed(reqOrigin)) || (reqReferer && !isOriginAllowed(reqReferer))) {
+      return new Response(JSON.stringify({ error: "Forbidden: Unauthorized domain" }), {
+        status: 403,
+        headers: {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "null",
+        },
+      });
+    }
   }
 
   const reqUrl = new URL(request.url);
@@ -453,28 +601,13 @@ async function handleRequest(request, env = {}, ctx = null) {
     return handleCnoLibrary(request, reqUrl, env, ctx);
   }
 
-  // Cloudflare Native Edge Cache: check if response already cached in Cloudflare CDN Edge
-  const cache = typeof caches !== "undefined" ? caches.default : null;
-  if (cache && request.method === "GET") {
-    const cachedResponse = await cache.match(request);
-    if (cachedResponse) {
-      const respHeaders = new Headers(cachedResponse.headers);
-      respHeaders.set("CF-Cache-Status", "HIT");
-      return new Response(cachedResponse.body, {
-        status: cachedResponse.status,
-        statusText: cachedResponse.statusText,
-        headers: respHeaders,
-      });
-    }
-  }
-
   const forwardedProto = request.headers.get("x-forwarded-proto");
   const isLocal = reqUrl.hostname === "localhost" || reqUrl.hostname.startsWith("127.");
   const proto = forwardedProto || (isLocal ? (reqUrl.protocol ? reqUrl.protocol.replace(":", "") : "http") : "https");
   const proxyOrigin = `${proto}://${reqUrl.host}`;
 
   // Extract query parameters
-  let target = reqUrl.searchParams.get("url") || reqUrl.searchParams.get("target");
+  let target = reqUrl.searchParams.get("url") || reqUrl.searchParams.get("target") || reqUrl.searchParams.get("src");
 
   // Support /proxy?https://... or /proxy? https://... (without url= parameter)
   if (!target && reqUrl.search) {
@@ -497,14 +630,55 @@ async function handleRequest(request, env = {}, ctx = null) {
   const keyParam = reqUrl.searchParams.get("key") || reqUrl.searchParams.get("playlist_key") || "";
   const refererParam = reqUrl.searchParams.get("ref") || reqUrl.searchParams.get("referer") || "";
 
-  // If no ?url is supplied, serve the Web Player UI
+  // Disable built-in Player UI by default in production
   if (!target) {
-    return servePlayerUI(proxyOrigin);
+    if (env?.ENABLE_PLAYER_UI === "true") {
+      return servePlayerUI(proxyOrigin);
+    }
+    return new Response(JSON.stringify({ error: "Forbidden: Direct access is not allowed" }), {
+      status: 403,
+      headers: {
+        "Content-Type": "application/json",
+        ...corsHeaders,
+      },
+    });
   }
 
-  // Show Web Player UI only if explicitly requested via ?player=true or ?ui=true
   if (reqUrl.searchParams.get("player") === "true" || reqUrl.searchParams.get("ui") === "true") {
-    return servePlayerUI(proxyOrigin, target, keyParam, refererParam);
+    if (env?.ENABLE_PLAYER_UI === "true") {
+      return servePlayerUI(proxyOrigin, target, keyParam, refererParam);
+    }
+    return new Response(JSON.stringify({ error: "Forbidden: Player UI disabled" }), {
+      status: 403,
+      headers: {
+        "Content-Type": "application/json",
+        ...corsHeaders,
+      },
+    });
+  }
+
+  // Verify static HMAC-SHA256 signature when PROXY_SECRET is configured (cache-friendly)
+  if (proxySecret && !hasValidInternalSecret) {
+    const sigParam = reqUrl.searchParams.get("sig");
+    if (!sigParam) {
+      return new Response(JSON.stringify({ error: "Forbidden: Missing signature" }), {
+        status: 403,
+        headers: {
+          "Content-Type": "application/json",
+          ...corsHeaders,
+        },
+      });
+    }
+    const validSig = await hmacVerifyHex(proxySecret, target, sigParam);
+    if (!validSig) {
+      return new Response(JSON.stringify({ error: "Forbidden: Invalid signature" }), {
+        status: 403,
+        headers: {
+          "Content-Type": "application/json",
+          ...corsHeaders,
+        },
+      });
+    }
   }
 
   // Auto-unwrap nested or double-proxied URLs
@@ -542,6 +716,39 @@ async function handleRequest(request, env = {}, ctx = null) {
     );
   }
 
+  // SSRF protection: allow only public http/https URLs
+  if (!isTargetUrlSafe(targetUrl.href)) {
+    return new Response(JSON.stringify({ error: "Forbidden: Target URL not allowed" }), {
+      status: 403,
+      headers: {
+        "Content-Type": "application/json",
+        ...corsHeaders,
+      },
+    });
+  }
+
+  // Cloudflare Native Edge Cache: check normalized cache key (without exp/sig) AFTER auth
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  let cacheKey = null;
+  if (cache && request.method === "GET") {
+    const cacheUrl = new URL(request.url);
+    cacheUrl.searchParams.delete("exp");
+    cacheUrl.searchParams.delete("sig");
+    cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
+    const cachedResponse = await cache.match(cacheKey);
+    if (cachedResponse) {
+      const respHeaders = new Headers(cachedResponse.headers);
+      respHeaders.set("CF-Cache-Status", "HIT");
+      respHeaders.set("Access-Control-Allow-Origin", corsHeaders["Access-Control-Allow-Origin"]);
+      respHeaders.set("Vary", "Origin");
+      return new Response(cachedResponse.body, {
+        status: cachedResponse.status,
+        statusText: cachedResponse.statusText,
+        headers: respHeaders,
+      });
+    }
+  }
+
   // Auto-detect or parse referer & origin
   const detected = detectDefaultHeaders(targetUrl);
   const referer =
@@ -559,6 +766,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     key: keyParam,
     ua: userAgent,
     customHeaders: customHeadersParam,
+    secret: proxySecret,
   };
 
   // Build upstream request headers
@@ -723,10 +931,12 @@ async function handleRequest(request, env = {}, ctx = null) {
     const contentRange = upstreamResponse.headers.get("content-range");
     if (contentRange) responseHeaders.set("Content-Range", contentRange);
 
-    const edgeCacheSetting = "public, max-age=31536000, s-maxage=31536000, immutable";
-    responseHeaders.set("Cache-Control", edgeCacheSetting);
-    responseHeaders.set("CDN-Cache-Control", edgeCacheSetting);
-    responseHeaders.set("Cloudflare-CDN-Cache-Control", edgeCacheSetting);
+    // Do NOT force Cloudflare edge caching on MP4 streams:
+    // edge caching locks a single Origin's CORS header and breaks HTTP 206 Range requests.
+    responseHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate");
+    responseHeaders.set("CDN-Cache-Control", "no-store");
+    responseHeaders.set("Cloudflare-CDN-Cache-Control", "no-store");
+    responseHeaders.set("Vary", "Origin, Range");
 
     return new Response(upstreamResponse.body, {
       status: upstreamResponse.status,
@@ -768,7 +978,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     const decryptedText = decryptFlixManifest(rawText, keyParam);
 
     if (decryptedText.startsWith("#EXTM3U")) {
-      const rewritten = rewriteM3U8(decryptedText, finalBaseUrl, proxyOrigin, context);
+      const rewritten = await rewriteM3U8(decryptedText, finalBaseUrl, proxyOrigin, context);
       const isMaster = targetUrl.pathname.endsWith("master.m3u8");
       const cacheControl = isMaster
         ? "public, max-age=600, s-maxage=600"
@@ -785,8 +995,8 @@ async function handleRequest(request, env = {}, ctx = null) {
         },
       });
 
-      if (cache && request.method === "GET") {
-        ctx?.waitUntil?.(cache.put(request, playlistResponse.clone()));
+      if (cache && cacheKey && request.method === "GET") {
+        ctx?.waitUntil?.(cache.put(cacheKey, playlistResponse.clone()));
       }
 
       return playlistResponse;
@@ -797,36 +1007,37 @@ async function handleRequest(request, env = {}, ctx = null) {
       let jsonText = new TextDecoder("utf-8").decode(arrayBuf);
       try {
         const data = JSON.parse(jsonText);
-        const rewriteUrl = (u) => {
+        const rewriteUrl = async (u) => {
           if (typeof u === "string" && (u.includes("zanora.xyz") || u.includes("m3u8-proxy"))) {
-            return `${proxyOrigin}/proxy?url=${encodeURIComponent(u)}&ref=https%3A%2F%2Faniclover.cc%2F`;
+            const raw = `${proxyOrigin}/proxy?url=${encodeURIComponent(u)}&ref=https%3A%2F%2Faniclover.cc%2F`;
+            return proxySecret ? signProxyUrl(raw, proxySecret) : raw;
           }
           return u;
         };
 
-        if (data.streamUrl) data.streamUrl = rewriteUrl(data.streamUrl);
+        if (data.streamUrl) data.streamUrl = await rewriteUrl(data.streamUrl);
         if (Array.isArray(data.streams)) {
           for (const s of data.streams) {
-            if (s.url) s.url = rewriteUrl(s.url);
+            if (s.url) s.url = await rewriteUrl(s.url);
           }
         }
         if (Array.isArray(data.sources)) {
           for (const s of data.sources) {
-            if (s.file) s.file = rewriteUrl(s.file);
+            if (s.file) s.file = await rewriteUrl(s.file);
           }
         }
         if (Array.isArray(data.subtitles)) {
           for (const s of data.subtitles) {
-            if (s.url) s.url = rewriteUrl(s.url);
-            if (s.file) s.file = rewriteUrl(s.file);
+            if (s.url) s.url = await rewriteUrl(s.url);
+            if (s.file) s.file = await rewriteUrl(s.file);
           }
         }
         if (Array.isArray(data.tracks)) {
           for (const t of data.tracks) {
-            if (t.file) t.file = rewriteUrl(t.file);
+            if (t.file) t.file = await rewriteUrl(t.file);
           }
         }
-        if (data.thumbnails) data.thumbnails = rewriteUrl(data.thumbnails);
+        if (data.thumbnails) data.thumbnails = await rewriteUrl(data.thumbnails);
         jsonText = JSON.stringify(data, null, 2);
       } catch {}
 
@@ -840,12 +1051,15 @@ async function handleRequest(request, env = {}, ctx = null) {
       });
     }
 
-    // Binary key or other text response
+    // Binary key, subtitle (.vtt/.srt), or other text response
+    const isVtt = targetUrl.pathname.toLowerCase().endsWith(".vtt") || finalBaseUrl.toLowerCase().includes(".vtt");
+    const isSrt = targetUrl.pathname.toLowerCase().endsWith(".srt") || finalBaseUrl.toLowerCase().includes(".srt");
+    const resolvedCt = isVtt ? "text/vtt; charset=utf-8" : isSrt ? "text/plain; charset=utf-8" : (rawContentType || "application/octet-stream");
     return new Response(arrayBuf, {
       status: upstreamResponse.status,
       headers: {
         ...corsHeaders,
-        "Content-Type": rawContentType || "application/octet-stream",
+        "Content-Type": resolvedCt,
         "Cache-Control": "public, max-age=86400, s-maxage=86400",
         "CDN-Cache-Control": "public, max-age=86400",
       },
@@ -879,8 +1093,8 @@ async function handleRequest(request, env = {}, ctx = null) {
     headers: responseHeaders,
   });
 
-  if (cache && request.method === "GET") {
-    ctx?.waitUntil?.(cache.put(request, segmentResponse.clone()));
+  if (cache && cacheKey && request.method === "GET") {
+    ctx?.waitUntil?.(cache.put(cacheKey, segmentResponse.clone()));
   }
 
   return segmentResponse;

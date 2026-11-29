@@ -19,8 +19,48 @@ import zokoHandler                 from "./providers/zoko.js";
 import { getEpisodesResponse, getFilteredEpisodesResponse } from "./core/episode-cache.js";
 import { resolveProviders }         from "./core/episode-strategy.js";
 import { getAsync, setAsync, isFresh, mapTTL, WATCH_TTL, _CACHE_ENABLED } from "./core/smartcache.js";
-import proxyHandler from "./proxy/_worker.js";
+import proxyHandler, { signProxyUrl } from "./proxy/_worker.js";
 import { isDomainAllowed, validateRequestOrigin, getCorsHeaders } from "./core/auth-origins.js";
+import { handleOgRoutes } from "./core/og-routes.js";
+
+async function signProxyUrlsDeep(value, secret) {
+  if (typeof value === "string") {
+    if (value.startsWith("/proxy?") || /^https?:\/\/[^/]+\/proxy\?/i.test(value)) {
+      return signProxyUrl(value, secret);
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return Promise.all(value.map((item) => signProxyUrlsDeep(item, secret)));
+  }
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = await signProxyUrlsDeep(v, secret);
+    }
+    return out;
+  }
+  return value;
+}
+
+async function signJsonResponse(response, secret) {
+  if (!secret || !response || response.status !== 200) return response;
+  const ct = response.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) return response;
+  try {
+    const data = await response.clone().json();
+    const signed = await signProxyUrlsDeep(data, secret);
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(JSON.stringify(signed, null, 2), {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  } catch {
+    return response;
+  }
+}
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data, null, 2), {
@@ -74,6 +114,17 @@ async function cachedWatch(cacheKey, handlerFn, ttl = WATCH_TTL) {
 
 export default {
   async fetch(request, env) {
+    const proxySecret = env?.PROXY_SECRET || (typeof process !== "undefined" ? process.env?.PROXY_SECRET : "") || "";
+    const response = await handleApiFetch(request, env);
+    const reqPath = new URL(request.url).pathname;
+    if (proxySecret && reqPath !== "/proxy" && !reqPath.startsWith("/proxy/")) {
+      return signJsonResponse(response, proxySecret);
+    }
+    return response;
+  },
+};
+
+async function handleApiFetch(request, env) {
     const url  = new URL(request.url);
     const path = url.pathname;
 
@@ -97,6 +148,14 @@ export default {
       });
     }
 
+    // Health & Liveness probes
+    if (path === "/ping") {
+      return new Response("pong", { status: 200, headers: { "Content-Type": "text/plain", ...corsHeaders } });
+    }
+    if (path === "/health" || path === "/healthz" || path === "/livez" || path === "/readyz") {
+      return json({ ok: true, status: "healthy" }, 200, { "Cache-Control": "no-store" });
+    }
+
     // Block root landing page and docs
     if (path === "/" || path === "" || path === "/docs" || path === "/index.html") {
       return new Response(JSON.stringify({ error: "Not found" }), {
@@ -111,6 +170,9 @@ export default {
     if (path === "/proxy" || path.startsWith("/proxy/")) {
       return proxyHandler.fetch(request, env);
     }
+
+    const ogResponse = await handleOgRoutes(request, env, path, url);
+    if (ogResponse) return ogResponse;
 
     let m = path.match(/^\/map\/(\d+)\/?$/);
     if (m) {
@@ -421,5 +483,4 @@ export default {
         ...corsHeaders,
       },
     });
-  },
-};
+}

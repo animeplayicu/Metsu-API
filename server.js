@@ -59,7 +59,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ error: "Forbidden: Unauthorized domain" }));
     }
 
-    const response = await worker.fetch(request, {});
+    const response = await worker.fetch(request, process.env);
 
     res.statusCode = response.status;
     for (const [k, v] of response.headers) res.setHeader(k, v);
