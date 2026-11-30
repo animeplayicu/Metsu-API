@@ -124,7 +124,7 @@ export async function getOgEpisodes(anilistId) {
     return { episodes: [], ttlSec: 60 };
   }
 
-  const cacheKey = `og:eps:v3:${id}`;
+  const cacheKey = `og:eps:v4:${id}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) {
     const viewsMap = await getAnimeViewsMap(id).catch(() => new Map());
@@ -213,7 +213,16 @@ export async function getOgEpisodes(anilistId) {
   }
   const reanimeMax = reanimeMap.size ? Math.max(...reanimeMap.keys()) : 0;
 
-  const totalMax = Math.max(anizipMax, anipmMax, reanimeMax, anilistAired);
+  const anilistTotal = Number(media?.episodes) || 0;
+  let totalMax = Math.max(anizipMax, anipmMax, reanimeMax, anilistAired);
+  if ((status === "FINISHED" || status === "CANCELLED") && anilistTotal > 0) {
+    totalMax = anilistTotal;
+  } else if (anilistTotal > 0) {
+    totalMax = Math.min(totalMax, anilistTotal);
+  }
+  if (status === "RELEASING" && anilistAired > 0) {
+    totalMax = Math.min(totalMax, anilistAired + 1);
+  }
   const fallbackArt = anipm?.banner || anipm?.poster
     ? (String(anipm.banner || anipm.poster).startsWith("/") ? `https://anipm.pk${anipm.banner || anipm.poster}` : (anipm.banner || anipm.poster))
     : "";

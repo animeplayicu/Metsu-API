@@ -402,7 +402,7 @@ export async function getOgAnimeInfo(anilistId) {
 export async function getOgRecent(page = 1, perPage = 12) {
   const p = Math.max(1, Number(page) || 1);
   const limit = Math.min(30, Math.max(1, Number(perPage) || 12));
-  const cacheKey = `og:recent:v4:${p}:${limit}`;
+  const cacheKey = `og:recent:v5:${p}:${limit}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -493,7 +493,12 @@ export async function getOgRecent(page = 1, perPage = 12) {
     } catch {}
   }
 
-  const sliced = merged.slice(0, limit);
+  const filtered = merged.filter((item) => {
+    const card = aniMap.get(Number(item.anilistId));
+    const maxEps = Number(card?.episodes) || 0;
+    return maxEps <= 0 || Number(item.epNum) <= maxEps;
+  });
+  const sliced = filtered.slice(0, limit);
   const epLookupResults = await Promise.allSettled(
     sliced.map((item) =>
       Promise.race([
