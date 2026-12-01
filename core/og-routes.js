@@ -10,6 +10,7 @@ import { getMedia } from "./anilist.js";
 import { getEpisodeDownloads, ONE_MONTH_SEC } from "./downloads.js";
 import { getOgEpisodes, getAudioAvailability } from "./og-episodes.js";
 import { handleEpisodeViews } from "./views.js";
+import { resolveAnilistId } from "./og-id.js";
 import {
   FILTER_ENUMS,
   THIRTY_DAYS_SEC,
@@ -316,10 +317,12 @@ export async function handleOgRoutes(request, env, rawPath, url) {
 
   // 0g. Anime Info: /api/anime/info/:id or /api/anime/:id
   let m =
-    path.match(/^\/(?:api\/anime\/)?info\/(\d+)\/?$/) ||
-    path.match(/^\/api\/anime\/(\d+)\/?$/);
+    path.match(/^\/(?:api\/anime\/)?info\/([0-9a-fA-F]{24}|\d+)\/?$/) ||
+    path.match(/^\/api\/anime\/([0-9a-fA-F]{24}|\d+)\/?$/);
   if (m) {
-    const { info, ttlSec } = await getOgAnimeInfo(m[1]);
+    const id = resolveAnilistId(m[1]);
+    if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
+    const { info, ttlSec } = await getOgAnimeInfo(id);
     if (!info) return jsonWithHeaders({ error: "Anime not found" }, 404, { "Cache-Control": "no-store" });
     return jsonWithHeaders(info, 200, {
       "Cache-Control": `public, max-age=${Math.min(ttlSec, 3600)}, s-maxage=${ttlSec}, stale-while-revalidate=300`,
@@ -330,10 +333,11 @@ export async function handleOgRoutes(request, env, rawPath, url) {
 
   // 0h. /api/anime/eps/:id or /api/anime/:id/episodes
   m =
-    path.match(/^\/(?:api\/anime\/)?eps\/(\d+)\/?$/) ||
-    path.match(/^\/api\/anime\/(\d+)\/episodes\/?$/);
+    path.match(/^\/(?:api\/anime\/)?eps\/([0-9a-fA-F]{24}|\d+)\/?$/) ||
+    path.match(/^\/api\/anime\/([0-9a-fA-F]{24}|\d+)\/episodes\/?$/);
   if (m) {
-    const id = m[1];
+    const id = resolveAnilistId(m[1]);
+    if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const { episodes, ttlSec } = await getOgEpisodes(id);
     const cacheHeaders = episodes.length > 0
       ? {
@@ -346,18 +350,22 @@ export async function handleOgRoutes(request, env, rawPath, url) {
   }
 
   // 0h-2. Sub/Dub Availability: /api/anime/audio/:id(/:ep) or /api/anime/subdub/:id(/:ep)
-  m = path.match(/^\/(?:api\/anime\/)?(?:audio|subdub)\/(\d+)(?:\/(\d+))?\/?$/);
+  m = path.match(/^\/(?:api\/anime\/)?(?:audio|subdub)\/([0-9a-fA-F]{24}|\d+)(?:\/(\d+))?\/?$/);
   if (m) {
-    const [, id, ep] = m;
+    const id = resolveAnilistId(m[1]);
+    const ep = m[2];
+    if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const data = await getAudioAvailability(id, ep || null);
     const { ttlSec, ...body } = data;
     return jsonWithHeaders(body, 200, cdnCacheHeaders(ttlSec, 3600, 300));
   }
 
   // 0i. Episode Views: GET/POST /api/anime/views/:id/:ep
-  m = path.match(/^\/(?:api\/anime\/)?views\/(\d+)\/(\d+)\/?$/);
+  m = path.match(/^\/(?:api\/anime\/)?views\/([0-9a-fA-F]{24}|\d+)\/(\d+)\/?$/);
   if (m) {
-    const [, id, ep] = m;
+    const id = resolveAnilistId(m[1]);
+    const ep = m[2];
+    if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const isPost = request.method === "POST";
     const forceHit = url.searchParams.get("hit") === "1";
     const noCount = url.searchParams.get("nocount") === "1";
@@ -370,9 +378,10 @@ export async function handleOgRoutes(request, env, rawPath, url) {
   }
 
   // 1. /api/anime/servers/:id/:ep or /servers/:id/:ep
-  m = path.match(/^\/(?:api\/anime\/)?servers\/(\d+)(?:\/(\d+))?\/?$/);
+  m = path.match(/^\/(?:api\/anime\/)?servers\/([0-9a-fA-F]{24}|\d+)(?:\/(\d+))?\/?$/);
   if (m) {
-    const id = m[1];
+    const id = resolveAnilistId(m[1]);
+    if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const media = await getMedia(id).catch(() => null);
     const isFinished = String(media?.status || "").toUpperCase() === "FINISHED";
     const order = isFinished ? ORDER_FINISHED : ORDER_RELEASING;
@@ -385,13 +394,15 @@ export async function handleOgRoutes(request, env, rawPath, url) {
 
   // 2. /api/anime/oppai/:id/:ep or /oppai/:id/:ep or /api/anime/:id/watch/:ep or /api/watch?id=...&ep=...
   m =
-    path.match(/^\/(?:api\/anime\/)?oppai\/(\d+)\/(\d+)\/?$/) ||
-    path.match(/^\/api\/anime\/(\d+)\/watch\/(\d+)\/?$/);
+    path.match(/^\/(?:api\/anime\/)?oppai\/([0-9a-fA-F]{24}|\d+)\/(\d+)\/?$/) ||
+    path.match(/^\/api\/anime\/([0-9a-fA-F]{24}|\d+)\/watch\/(\d+)\/?$/);
   if (!m && path === "/api/watch" && url.searchParams.get("id")) {
     m = [path, url.searchParams.get("id"), url.searchParams.get("ep") || "1"];
   }
   if (m) {
-    const [, id, ep] = m;
+    const id = resolveAnilistId(m[1]);
+    const ep = m[2];
+    if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const audio = (url.searchParams.get("source_type") || url.searchParams.get("audio") || "sub").toLowerCase() === "dub" ? "dub" : "sub";
     const reqServer = normalizeServerKey(url.searchParams.get("server") || url.searchParams.get("s") || "auto");
 
@@ -430,11 +441,12 @@ export async function handleOgRoutes(request, env, rawPath, url) {
 
   // 3. /api/anime/dl/:id/:ep | /downloads/:id/:ep | /downloads/:id/:audio/:ep
   m =
-    path.match(/^\/(?:api\/anime\/)?(?:dl|downloads)\/(\d+)\/(sub|dub)\/(\d+)\/?$/i) ||
-    path.match(/^\/(?:api\/anime\/)?(?:dl|downloads)\/(\d+)\/(\d+)\/?$/i);
+    path.match(/^\/(?:api\/anime\/)?(?:dl|downloads)\/([0-9a-fA-F]{24}|\d+)\/(sub|dub)\/(\d+)\/?$/i) ||
+    path.match(/^\/(?:api\/anime\/)?(?:dl|downloads)\/([0-9a-fA-F]{24}|\d+)\/(\d+)\/?$/i);
   if (m) {
     const isWithAudio = m.length === 4;
-    const id = m[1];
+    const id = resolveAnilistId(m[1]);
+    if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const audio = isWithAudio ? m[2].toLowerCase() : (url.searchParams.get("source_type") || url.searchParams.get("audio") || "sub").toLowerCase();
     const ep = isWithAudio ? m[3] : m[2];
 

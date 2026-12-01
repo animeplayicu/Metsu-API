@@ -8,6 +8,7 @@
  */
 import { getAsync, setAsync, isFresh } from "./smartcache.js";
 import { getOgEpisodes } from "./og-episodes.js";
+import { encodeOgId } from "./og-id.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const ANILIST_GQL = "https://graphql.anilist.co";
@@ -121,7 +122,7 @@ function normalizeCard(m) {
   const trailerId = typeof m.trailer === "string" ? m.trailer : (m.trailer?.id || "");
   const totalEps = m.episodes || (m.nextAiringEpisode?.episode ? Math.max(1, m.nextAiringEpisode.episode - 1) : 12);
   return {
-    id: String(m.id),
+    id: encodeOgId(m.id),
     anilist_id: m.id,
     mal_id: m.idMal || m.id,
     type: "anime",
@@ -191,7 +192,7 @@ const CARD_FIELDS = `
 `;
 
 export async function getOgHome() {
-  const cacheKey = "og:home:v3";
+  const cacheKey = "og:home:v4";
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -275,7 +276,8 @@ function extractCleanSeasons(rootMedia) {
 
     const cover = m.coverImage?.extraLarge || m.coverImage?.large || "";
     return {
-      id: String(m.id),
+      id: encodeOgId(m.id),
+      anilist_id: m.id,
       title: m.title?.english || m.title?.romaji || "Untitled",
       relation,
       format: m.format || "TV",
@@ -304,7 +306,7 @@ export async function getOgAnimeInfo(anilistId) {
   const id = Number(anilistId);
   if (!Number.isFinite(id) || id <= 0) return { info: null, ttlSec: 60 };
 
-  const cacheKey = `og:info:v1:${id}`;
+  const cacheKey = `og:info:v2:${id}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) {
     return { info: cached.data.info, ttlSec: cached.data.ttlSec || 300 };
@@ -378,7 +380,8 @@ export async function getOgAnimeInfo(anilistId) {
     relations: (m.relations?.edges || [])
       .filter((e) => e.node?.type === "ANIME")
       .map((e) => ({
-        id: String(e.node.id),
+        id: encodeOgId(e.node.id),
+        anilist_id: e.node.id,
         relationType: e.relationType,
         format: e.node.format,
         status: e.node.status,
@@ -402,7 +405,7 @@ export async function getOgAnimeInfo(anilistId) {
 export async function getOgRecent(page = 1, perPage = 12) {
   const p = Math.max(1, Number(page) || 1);
   const limit = Math.min(30, Math.max(1, Number(perPage) || 12));
-  const cacheKey = `og:recent:v5:${p}:${limit}`;
+  const cacheKey = `og:recent:v6:${p}:${limit}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -521,7 +524,7 @@ export async function getOgRecent(page = 1, perPage = 12) {
       banner ||
       cover;
     return {
-      id: String(item.anilistId),
+      id: encodeOgId(item.anilistId),
       anilist_id: Number(item.anilistId),
       mal_id: card?.mal_id || Number(item.anilistId),
       type: "anime",
@@ -564,7 +567,7 @@ export async function getOgSearch(params = {}) {
   const perPage = Math.min(50, Math.max(1, Number(params.per_page) || 20));
   const query = String(params.query || "").trim();
   const sort = String(params.sort || "POPULARITY_DESC").toUpperCase();
-  const cacheKey = `og:search:v1:${JSON.stringify({ ...params, page, perPage, query, sort })}`;
+  const cacheKey = `og:search:v2:${JSON.stringify({ ...params, page, perPage, query, sort })}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -617,7 +620,7 @@ export async function getOgSchedule(dateParam = null) {
   const validDate = Number.isNaN(baseDate.getTime()) ? new Date() : baseDate;
   const dayKey = validDate.toISOString().slice(0, 10);
 
-  const cacheKey = `og:schedule:v3:${dayKey}`;
+  const cacheKey = `og:schedule:v4:${dayKey}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -652,9 +655,12 @@ export async function getOgSchedule(dateParam = null) {
           const airMs = airDate && !Number.isNaN(airDate.getTime()) ? airDate.getTime() : Date.now();
           const hdCover = ep.cover_image?.extra_large || ep.cover_image?.large || ep.cover_image?.medium || "";
 
+          const rawAid = ep.anilist_id || ep.mal_id || ep.anime_id;
+          const ogId = ep.anilist_id ? encodeOgId(ep.anilist_id) : String(rawAid);
+
           items.push({
-            id: String(ep.anilist_id || ep.mal_id || ep.anime_id),
-            anime_id: String(ep.anilist_id || ep.mal_id || ep.anime_id),
+            id: ogId,
+            anime_id: ogId,
             anilist_id: ep.anilist_id || null,
             mal_id: ep.mal_id || null,
             airing_at: airMs,
@@ -734,7 +740,7 @@ export async function getOgSchedule(dateParam = null) {
 export async function getOgRandom() {
   const home = await getOgHome();
   const pool = [...(home.trending || []), ...(home.popular || []), ...(home.top || [])];
-  if (!pool.length) return { id: "21" };
+  if (!pool.length) return { id: encodeOgId(21), anilist_id: 21 };
   const picked = pool[Math.floor(Math.random() * pool.length)];
   return picked;
 }

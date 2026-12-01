@@ -6,6 +6,7 @@
 import { getMedia } from "./anilist.js";
 import { getAsync, setAsync, isFresh } from "./smartcache.js";
 import { getAnimeViewsMap } from "./views.js";
+import { encodeOgId } from "./og-id.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const THIRTY_DAYS_SEC = 30 * 24 * 60 * 60; // 2592000
@@ -124,7 +125,7 @@ export async function getOgEpisodes(anilistId) {
     return { episodes: [], ttlSec: 60 };
   }
 
-  const cacheKey = `og:eps:v4:${id}`;
+  const cacheKey = `og:eps:v5:${id}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) {
     const viewsMap = await getAnimeViewsMap(id).catch(() => new Map());
@@ -265,7 +266,7 @@ export async function getOgEpisodes(anilistId) {
     const isRecap = Boolean(re?.is_recap);
 
     episodes.push({
-      id: `${id}-ep-${n}`,
+      id: `${encodeOgId(id)}-ep-${n}`,
       ep_num: n,
       number: n,
       name: title,

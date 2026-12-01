@@ -35,7 +35,7 @@ async function searchGotaku(query) {
   }
 }
 
-async function resolveGotakuTitle(idOrAnilist, fallbackTitle = null) {
+async function resolveGotakuTitle(idOrAnilist, fallbackTitle = null, anilistMedia = null) {
   const idStr = String(idOrAnilist).trim();
 
   // 1. Check in-memory Map
@@ -65,22 +65,36 @@ async function resolveGotakuTitle(idOrAnilist, fallbackTitle = null) {
 
   // 4. Resolve via AniList ID and Gotaku live search
   let titleToSearch = fallbackTitle;
-  let anilistMedia = null;
+  let media = anilistMedia;
 
-  try {
-    anilistMedia = await getMedia(Number(idStr));
-    titleToSearch = anilistMedia?.title?.english || anilistMedia?.title?.romaji || anilistMedia?.title?.userPreferred;
-  } catch {}
+  if (!media) {
+    try {
+      media = await getMedia(Number(idStr));
+    } catch {}
+  }
+
+  const candidateTitles = [
+    media?.title?.english,
+    media?.title?.romaji,
+    media?.title?.userPreferred,
+    fallbackTitle,
+  ].filter(Boolean);
+
+  if (!titleToSearch && candidateTitles.length > 0) {
+    titleToSearch = candidateTitles[0];
+  }
 
   if (titleToSearch) {
     const results = await searchGotaku(titleToSearch);
     if (results.length > 0) {
-      // Find best match: prefer exact match or main TV title
-      const cleanSearch = titleToSearch.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const cleanCandidates = new Set(
+        candidateTitles.map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, ""))
+      );
       let bestMatch = results[0];
       for (const item of results) {
         const cleanName = (item.name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-        if (cleanName === cleanSearch) {
+        const cleanRomaji = (item.name_romaji || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (cleanCandidates.has(cleanName) || (cleanRomaji && cleanCandidates.has(cleanRomaji))) {
           bestMatch = item;
           break;
         }
@@ -89,7 +103,7 @@ async function resolveGotakuTitle(idOrAnilist, fallbackTitle = null) {
       const entry = {
         gotaku_id: bestMatch.id,
         name: bestMatch.name,
-        anilist_id: bestMatch.anilist_id || (anilistMedia ? anilistMedia.id : Number(idStr)),
+        anilist_id: bestMatch.anilist_id || (media ? media.id : Number(idStr)),
         episodes: {
           sub: bestMatch.episodes?.latest_sub ?? null,
           dub: bestMatch.episodes?.latest_dub ?? null,
@@ -192,10 +206,10 @@ export async function handleEmbedHtml(id, ep = 1, audio = "sub") {
   });
 }
 
-export async function getEpisodes(id) {
-  const entry = await resolveGotakuTitle(id);
+export async function getEpisodes(id, ctx = null) {
+  const entry = await resolveGotakuTitle(id, null, ctx?.media || null);
   if (!entry) {
-    return json({ error: `Anime not found on Gotaku for identifier: ${id}` }, 404);
+    return { error: `Anime not found on Gotaku for identifier: ${id}` };
   }
 
   const maxEp = Math.max(
@@ -252,7 +266,10 @@ export default {
       if (m) return await handleEmbedHtml(m[1], m[2], url.searchParams.get("audio") || "sub");
 
       m = url.pathname.match(/^\/episodes\/gotaku\/([a-zA-Z0-9_-]+)\/?$/);
-      if (m) return json(await getEpisodes(m[1]));
+      if (m) {
+        const epData = await getEpisodes(m[1]);
+        return json(epData, epData.error ? 404 : 200);
+      }
 
       return json({ error: "Not found" }, 404);
     } catch (err) {
