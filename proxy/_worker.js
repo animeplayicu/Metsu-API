@@ -1051,15 +1051,86 @@ async function handleRequest(request, env = {}, ctx = null) {
       });
     }
 
-    // Binary key, subtitle (.vtt/.srt), or other text response
-    const isVtt = targetUrl.pathname.toLowerCase().endsWith(".vtt") || finalBaseUrl.toLowerCase().includes(".vtt");
-    const isSrt = targetUrl.pathname.toLowerCase().endsWith(".srt") || finalBaseUrl.toLowerCase().includes(".srt");
-    const resolvedCt = isVtt ? "text/vtt; charset=utf-8" : isSrt ? "text/plain; charset=utf-8" : (rawContentType || "application/octet-stream");
     return new Response(arrayBuf, {
       status: upstreamResponse.status,
       headers: {
         ...corsHeaders,
-        "Content-Type": resolvedCt,
+        "Content-Type": rawContentType || "application/octet-stream",
+        "Cache-Control": "public, max-age=86400, s-maxage=86400",
+        "CDN-Cache-Control": "public, max-age=86400",
+      },
+    });
+  }
+
+  // Subtitle handler (.vtt / .srt / .ass / ?vtt=1) -> always serve WEBVTT (text/vtt; charset=utf-8)
+  const pathLow = targetUrl.pathname.toLowerCase();
+  const urlLow = finalBaseUrl.toLowerCase();
+  const wantVtt = reqUrl.searchParams.get("vtt") === "1";
+  const isVtt = pathLow.endsWith(".vtt") || urlLow.includes(".vtt");
+  const isSrt = pathLow.endsWith(".srt") || urlLow.includes(".srt");
+  const isAss = pathLow.endsWith(".ass") || pathLow.endsWith(".ssa") || urlLow.includes(".ass") || urlLow.includes(".ssa");
+
+  if (wantVtt || isVtt || isSrt || isAss) {
+    const rawSub = new TextDecoder("utf-8").decode(rawBytes).replace(/^\uFEFF/, "");
+    const trimmed = rawSub.trimStart();
+    let vttText = rawSub;
+
+    if (!trimmed.startsWith("WEBVTT")) {
+      if (isAss || trimmed.includes("[Script Info]") || /^Dialogue:/m.test(rawSub)) {
+        const lines = rawSub.replace(/\r\n/g, "\n").split("\n");
+        let startIdx = 1, endIdx = 2, textIdx = 9, colCount = 10;
+        const cues = [];
+        const toVttTime = (t) => {
+          const m = String(t || "").trim().match(/^(\d+):(\d{2}):(\d{2})[.:](\d{1,3})$/);
+          if (!m) return null;
+          const hh = m[1].padStart(2, "0");
+          const ms = m[4].length === 2 ? `${m[4]}0` : m[4].padEnd(3, "0").slice(0, 3);
+          return `${hh}:${m[2]}:${m[3]}.${ms}`;
+        };
+        for (const line of lines) {
+          if (/^Format:/i.test(line)) {
+            const cols = line.slice(7).split(",").map((c) => c.trim().toLowerCase());
+            colCount = cols.length;
+            if (cols.includes("start")) startIdx = cols.indexOf("start");
+            if (cols.includes("end")) endIdx = cols.indexOf("end");
+            if (cols.includes("text")) textIdx = cols.indexOf("text");
+          } else if (/^Dialogue:/i.test(line)) {
+            const rest = line.slice(9).trimStart();
+            const parts = [];
+            let pos = 0;
+            for (let i = 0; i < colCount - 1; i++) {
+              const comma = rest.indexOf(",", pos);
+              if (comma === -1) break;
+              parts.push(rest.slice(pos, comma).trim());
+              pos = comma + 1;
+            }
+            parts.push(rest.slice(pos));
+            const st = toVttTime(parts[startIdx]);
+            const en = toVttTime(parts[endIdx]);
+            const body = (parts[textIdx] || "")
+              .replace(/\{[^}]*\}/g, "")
+              .replace(/\\N|\\n/gi, "\n")
+              .replace(/\\h/g, " ")
+              .trim();
+            if (st && en && body) cues.push({ st, en, body });
+          }
+        }
+        cues.sort((a, b) => a.st.localeCompare(b.st));
+        vttText = "WEBVTT\n\n" + cues.map((c) => `${c.st} --> ${c.en}\n${c.body}`).join("\n\n") + "\n";
+      } else if (isSrt || rawSub.includes("-->")) {
+        const normalized = rawSub
+          .replace(/\r\n/g, "\n")
+          .replace(/(\d{1,2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2")
+          .replace(/(\d{1,2}:\d{2}),(\d{3})/g, "$1.$2");
+        vttText = `WEBVTT\n\n${normalized.trimStart()}`;
+      }
+    }
+
+    return new Response(vttText, {
+      status: upstreamResponse.status,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "text/vtt; charset=utf-8",
         "Cache-Control": "public, max-age=86400, s-maxage=86400",
         "CDN-Cache-Control": "public, max-age=86400",
       },

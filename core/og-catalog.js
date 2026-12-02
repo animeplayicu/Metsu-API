@@ -562,12 +562,36 @@ export async function getOgRecent(page = 1, perPage = 12) {
   return payload;
 }
 
+const SORT_MAP = {
+  POPULARITY: "POPULARITY_DESC",
+  POPULAR: "POPULARITY_DESC",
+  POPULARITY_DESC: "POPULARITY_DESC",
+  AVERAGE_SCORE: "SCORE_DESC",
+  SCORE: "SCORE_DESC",
+  TOP_RATED: "SCORE_DESC",
+  SCORE_DESC: "SCORE_DESC",
+  DATE_DESC: "START_DATE_DESC",
+  NEWEST: "START_DATE_DESC",
+  RELEASE_DATE: "START_DATE_DESC",
+  START_DATE_DESC: "START_DATE_DESC",
+  FAVOURITES: "FAVOURITES_DESC",
+  FAVORITES: "FAVOURITES_DESC",
+  FAVOURITES_DESC: "FAVOURITES_DESC",
+  TRENDING: "TRENDING_DESC",
+  TRENDING_DESC: "TRENDING_DESC",
+  UPDATED: "UPDATED_AT_DESC",
+  UPDATED_AT_DESC: "UPDATED_AT_DESC",
+  TITLE: "TITLE_ROMAJI",
+  TITLE_ROMAJI: "TITLE_ROMAJI",
+};
+
 export async function getOgSearch(params = {}) {
   const page = Math.max(1, Number(params.page) || 1);
   const perPage = Math.min(50, Math.max(1, Number(params.per_page) || 20));
   const query = String(params.query || "").trim();
-  const sort = String(params.sort || "POPULARITY_DESC").toUpperCase();
-  const cacheKey = `og:search:v2:${JSON.stringify({ ...params, page, perPage, query, sort })}`;
+  const rawSort = String(params.sort || "POPULARITY_DESC").trim().toUpperCase();
+  const sort = SORT_MAP[rawSort] || (query ? "SEARCH_MATCH" : "POPULARITY_DESC");
+  const cacheKey = `og:search:v3:${JSON.stringify({ ...params, page, perPage, query, sort })}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -575,7 +599,10 @@ export async function getOgSearch(params = {}) {
   if (query) vars.search = query;
   if (params.season) vars.season = String(params.season).toUpperCase();
   if (params.year) vars.seasonYear = Number(params.year);
-  if (params.status) vars.status = String(params.status).toUpperCase();
+  if (params.status) {
+    const st = String(params.status).trim().toUpperCase();
+    vars.status = st === "UPCOMING" ? "NOT_YET_RELEASED" : st;
+  }
   if (params.format) vars.format = String(params.format).toUpperCase();
   if (params.country) vars.countryOfOrigin = String(params.country).toUpperCase();
   if (params.source) vars.source = String(params.source).toUpperCase();
@@ -607,9 +634,15 @@ export async function getOgSearch(params = {}) {
 
   const data = await queryAniList(q, vars, 7000);
   const results = (data?.Page?.media || []).map(normalizeCard).filter(Boolean);
+  const pageInfo = data?.Page?.pageInfo || { total: results.length, currentPage: page, lastPage: page, hasNextPage: false };
   const payload = {
     results,
-    pageInfo: data?.Page?.pageInfo || { total: results.length, currentPage: page, lastPage: page, hasNextPage: false },
+    total: Number(pageInfo.total) || results.length,
+    current_page: Number(pageInfo.currentPage) || page,
+    last_page: Number(pageInfo.lastPage) || page,
+    has_next_page: Boolean(pageInfo.hasNextPage),
+    per_page: perPage,
+    pageInfo,
   };
   await setAsync(cacheKey, payload, 5 * 60_000);
   return payload;

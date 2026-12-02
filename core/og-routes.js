@@ -74,21 +74,37 @@ function absUrl(u, origin) {
   return u;
 }
 
-function normalizeSubs(rawSubs, origin) {
+function normalizeSubs(rawSubs, origin, referer = "https://reanime.cz/") {
   if (!Array.isArray(rawSubs)) return [];
-  return rawSubs
+  const mapped = rawSubs
     .filter((s) => s && s.kind !== "thumbnails" && (s.url || s.file || s.proxied_url))
     .map((s) => {
-      const u = absUrl(s.proxied_url || s.url || s.file || "", origin);
+      let u = absUrl(s.proxied_url || s.url || s.file || "", origin);
+      if (u && /^https?:\/\//i.test(u) && !u.includes("/proxy?")) {
+        u = `${origin}/proxy?url=${encodeURIComponent(u)}&ref=${encodeURIComponent(referer)}&vtt=1`;
+      } else if (u && u.includes("/proxy?") && !u.includes("vtt=1")) {
+        u = `${u}&vtt=1`;
+      }
       const label = s.label || s.name || s.lang || "English";
       return {
         url: u,
         label,
         lang: s.lang || s.srclang || label,
-        default: !!s.default || label.toLowerCase().includes("eng"),
+        default: false,
+        _isEng: label.toLowerCase().includes("eng") || String(s.lang || "").toLowerCase().startsWith("en"),
+        _isForced: label.toLowerCase().includes("forced") || label.toLowerCase().includes("sign"),
       };
     })
     .filter((s) => !!s.url);
+
+  let defaultIdx = mapped.findIndex((s) => s._isEng && !s._isForced);
+  if (defaultIdx === -1) defaultIdx = mapped.findIndex((s) => s._isEng);
+  if (defaultIdx === -1 && mapped.length > 0) defaultIdx = 0;
+
+  return mapped.map(({ _isEng, _isForced, ...rest }, idx) => ({
+    ...rest,
+    default: idx === defaultIdx,
+  }));
 }
 
 function normalizeSkips(data) {
@@ -194,15 +210,16 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
 
   if (!sources.length) return null;
 
-  const subs = normalizeSubs(data.subtitles || data.tracks || streamCandidates[0]?.subtitles, effectiveOrigin);
-  const { skips, intro, outro } = normalizeSkips(data);
   const refererMap = {
-    ree: "https://flixcloud.cc/",
+    ree: "https://reanime.cz/",
     bee: "https://zokoanime.video/",
     gg: "https://www.animegg.org/",
     wave: "https://aniwaves.to/",
     kite: "https://anipm.to/",
   };
+  const subRef = data.referer || refererMap[key] || "https://animetsu.site/";
+  const subs = normalizeSubs(data.subtitles || data.tracks || streamCandidates[0]?.subtitles, effectiveOrigin, subRef);
+  const { skips, intro, outro } = normalizeSkips(data);
 
   return {
     headers: { Referer: data.referer || refererMap[key] || "https://animetsu.site/" },
@@ -244,7 +261,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
   const path = rawPath.replace(/^\/v2(?=\/api\/)/, "");
 
   // 0a. Filter enums (30-day CDN cache)
-  const enumKey = path.match(/^\/api\/(genres|formats|statuses|seasons|sorts)\/?$/)?.[1];
+  const enumKey = path.match(/^\/api\/(?:anime\/)?(genres|formats|statuses|seasons|sorts)\/?$/)?.[1];
   if (enumKey && FILTER_ENUMS[enumKey]) {
     return jsonWithHeaders(FILTER_ENUMS[enumKey], 200, cdnCacheHeaders(THIRTY_DAYS_SEC, 86400, 86400));
   }
@@ -286,7 +303,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
   }
 
   // 0e. Search & Browse
-  if (path === "/api/anime/search" || path === "/api/search" || path === "/search") {
+  if (path === "/api/anime/search" || path === "/api/search" || path === "/search" || path === "/api/anime/browse" || path === "/api/browse") {
     const search = await getOgSearch({
       query: url.searchParams.get("query") || url.searchParams.get("q") || "",
       page: url.searchParams.get("page") || 1,
@@ -415,7 +432,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       order = [reqServer];
     }
 
-    const cacheKey = `og:oppai:${id}:${ep}:${audio}:${reqServer}`;
+    const cacheKey = `og:oppai:v2:${id}:${ep}:${audio}:${reqServer}`;
     const cached = await getAsync(cacheKey);
     if (cached && isFresh(cached)) {
       return jsonWithHeaders(cached.data, 200, cdnCacheHeaders(600, 300, 300));
