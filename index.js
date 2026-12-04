@@ -15,6 +15,7 @@ import anipmHandler                from "./providers/anipm.js";
 import anipmbetaHandler            from "./providers/anipmbeta.js";
 import anicloverHandler            from "./providers/aniclover.js";
 import gotakuHandler               from "./providers/gotaku.js";
+import strmcxHandler               from "./providers/strmcx.js";
 import zokoHandler                 from "./providers/zoko.js";
 import { getEpisodesResponse, getFilteredEpisodesResponse } from "./core/episode-cache.js";
 import { resolveProviders }         from "./core/episode-strategy.js";
@@ -440,6 +441,29 @@ async function handleApiFetch(request, env) {
     m = path.match(/^\/episodes\/gotaku\/([a-zA-Z0-9_-]+)\/?$/);
     if (m) {
       return gotakuHandler.fetch(request);
+    }
+
+    m = path.match(/^\/watch\/strmcx\/(\d+)\/(sub|dub)\/(?:strmcx-)?(\d+)\/?$/);
+    if (m) {
+      const [, id, audio, ep] = m;
+      return cachedWatch(
+        `watch:strmcx:${id}:${audio}:${ep}`,
+        () => strmcxHandler.fetch(request)
+      );
+    }
+
+    m = path.match(/^\/watch\/strmcx\/(\d+)\/(\d+)\/?$/);
+    if (m) {
+      const [, id, ep] = m;
+      return cachedWatch(
+        `watch:strmcx:${id}:sub:${ep}`,
+        () => strmcxHandler.fetch(request)
+      );
+    }
+
+    m = path.match(/^\/episodes\/strmcx\/(\d+)\/?$/);
+    if (m) {
+      return strmcxHandler.fetch(request);
     }
 
     // Zoko (ZokoEmbed MAL-based, alias hianime) routes

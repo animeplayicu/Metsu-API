@@ -340,6 +340,14 @@ function detectDefaultHeaders(targetUrl) {
     };
   }
 
+  // StrmCX / VelvetVault CDN
+  if (host.includes("velvetvault") || host.includes("strm.cx")) {
+    return {
+      referer: "https://strm.cx/",
+      origin: "https://strm.cx",
+    };
+  }
+
   // Aniwave / Vidstream / MegaF / EchoVideo
   if (host.includes("aniwave") || host.includes("aniwaves") || host.includes("vidstream") || host.includes("megaf") || host.includes("echovideo")) {
     return {
