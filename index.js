@@ -6,7 +6,6 @@ import anikotoHandler              from "./providers/anikoto.js";
 import animeggHandler              from "./providers/animegg.js";
 import animenosubHandler           from "./providers/animenosub.js";
 import anizoneHandler              from "./providers/anizone.js";
-import aniwavesHandler             from "./providers/aniwaves.js";
 import senshiHandler               from "./providers/senshi.js";
 import kaaHandler                  from "./providers/kickassanime.js";
 import animedunyaHandler           from "./providers/animedunya.js";
@@ -259,11 +258,6 @@ async function handleApiFetch(request, env) {
       return anikotoHandler.fetch(request);
     }
 
-    m = path.match(/^\/stream\/aniwaves\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
-    if (m) {
-      return aniwavesHandler.fetch(request);
-    }
-
     m = path.match(/^\/stream\/animegg\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
     if (m) {
       return animeggHandler.fetch(request);
@@ -318,15 +312,6 @@ async function handleApiFetch(request, env) {
       return cachedWatch(
         `watch:anizone:${id}:${audio}:${ep}`,
         () => anizoneHandler.fetch(request)
-      );
-    }
-
-    m = path.match(/^\/watch\/aniwaves\/(\d+)\/(sub|dub|multi)\/aniwaves-(\d+)\/?$/);
-    if (m) {
-      const [, id, audio, ep] = m;
-      return cachedWatch(
-        `watch:aniwaves:${id}:${audio}:${ep}`,
-        () => aniwavesHandler.fetch(request)
       );
     }
 

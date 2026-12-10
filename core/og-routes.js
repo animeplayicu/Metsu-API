@@ -25,7 +25,6 @@ import proxyHandler from "../proxy/_worker.js";
 import reanimeHandler from "../providers/reanime.js";
 import zokoHandler from "../providers/zoko.js";
 import animeggHandler from "../providers/animegg.js";
-import aniwavesHandler from "../providers/aniwaves.js";
 import anipmbetaHandler from "../providers/anipmbeta.js";
 import { getAsync, setAsync, isFresh, WATCH_TTL } from "./smartcache.js";
 
@@ -33,13 +32,12 @@ const SERVER_META = {
   ree:   { id: "ree",     name: "ree",   tip: "Soft Sub, Fast, Multi Quality" },
   bee:   { id: "bee",     name: "bee",   tip: "Soft Sub, Multi Quality (Zoko)" },
   gg:    { id: "animegg", name: "gg",    tip: "Hard Sub, Multi Quality" },
-  wave:  { id: "wave",    name: "wave",  tip: "Soft & Hard, Multi Audio" },
   kite:  { id: "kite",    name: "kite",  tip: "Soft Sub, Fast, Multi Quality" },
   cloud: { id: "cloud",   name: "cloud", tip: "Embed Player, Soft Sub, DL" },
 };
 
-const ORDER_RELEASING = ["ree", "bee", "wave", "kite", "cloud"];
-const ORDER_FINISHED  = ["bee", "kite", "ree", "wave", "cloud"];
+const ORDER_RELEASING = ["ree", "bee", "kite", "cloud"];
+const ORDER_FINISHED  = ["bee", "kite", "ree", "cloud"];
 
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
@@ -47,7 +45,6 @@ function normalizeServerKey(raw) {
   if (s === "ree" || s === "reanime") return "ree";
   if (s === "bee" || s === "zoko" || s === "hianime") return "bee";
   if (s === "gg" || s === "animegg") return "gg";
-  if (s === "wave" || s === "aniwaves") return "wave";
   if (s === "kite" || s === "anipmbeta" || s === "anipm" || s === "pm") return "kite";
   if (s === "cloud" || s === "flixcloud") return "cloud";
   return s;
@@ -160,8 +157,6 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
     res = await zokoHandler.fetch(buildInternalRequest(requestUrl, `/watch/zoko/${id}/${audio}/zoko-${ep}`), env);
   } else if (key === "gg") {
     res = await animeggHandler.fetch(buildInternalRequest(requestUrl, `/watch/animegg/${id}/${audio}/animegg-${ep}`), env);
-  } else if (key === "wave") {
-    res = await aniwavesHandler.fetch(buildInternalRequest(requestUrl, `/watch/aniwaves/${id}/${audio}/aniwaves-${ep}`), env);
   } else if (key === "kite") {
     res = await anipmbetaHandler.fetch(buildInternalRequest(requestUrl, `/watch/anipmbeta/${id}/${audio}/anipmbeta-${ep}`), env);
   } else {
@@ -214,7 +209,6 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
     ree: "https://reanime.cz/",
     bee: "https://zokoanime.video/",
     gg: "https://www.animegg.org/",
-    wave: "https://aniwaves.to/",
     kite: "https://anipm.to/",
   };
   const subRef = data.referer || refererMap[key] || "https://animetsu.site/";
