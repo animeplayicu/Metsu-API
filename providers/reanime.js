@@ -5,13 +5,32 @@ import { buildTitleSearchQueries, buildTitles } from '../core/new-provider-utils
 import { get as cacheGet, set as cacheSet, isFresh as cacheIsFresh, SHOW_IDENTITY_TTL } from '../core/smartcache.js';
 import proxyHandler from '../proxy/_worker.js';
 
-var BASE = "https://reanime.to";
+var BASE = "https://reanime.bz";
+var REANIME_DOMAINS = ["https://reanime.bz", "https://reanime.cz"];
 var FLIX = "https://flixcloud.cc";
 var ANIDREAM_BASE = "https://anidream.to";
 var ANIDREAM_FLIX_FN = "5ebed94ee2be52c6280fe2b832298a7f8a78c1dc67d7f28b42231743b2ebde1a";
 var ANIZIP2 = "https://api.ani.zip/mappings";
 var UA5 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 var H = { "User-Agent": UA5, Accept: "application/json, */*" };
+
+async function reanimeFetch(path, options = {}) {
+  let lastErr = null;
+  for (const domain of REANIME_DOMAINS) {
+    try {
+      const res = await fetch(`${domain}${path}`, {
+        ...options,
+        headers: options.headers || H,
+        signal: options.signal || AbortSignal.timeout(7000),
+      });
+      if (res.ok || res.status < 500) return res;
+      lastErr = new Error(`Reanime HTTP ${res.status} (${domain})`);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error("All Reanime domains failed");
+}
 
 function buildAniDreamPayload(anilistId, episode, dub = false, server = 2) {
   return {
@@ -83,7 +102,7 @@ async function fetchAniDreamStream(anilistId, ep, dub = false, server = 2) {
 async function searchReanime(query, genre = null) {
   const params = new URLSearchParams({ q: query, limit: 10 });
   if (genre) params.set("genre", genre);
-  const data = await fetch(`${BASE}/api/v1/search?${params}`, { headers: H }).then(async (r) => {
+  const data = await reanimeFetch(`/api/v1/search?${params}`).then(async (r) => {
     const _raw = await r.text();
     if (!r.ok) { const _e = new Error(`reanime search ${r.status}`); _e.rawBody = _raw; throw _e; }
     try { return JSON.parse(_raw); } catch (_pe) { _pe.rawBody = _raw; throw _pe; }
@@ -92,7 +111,7 @@ async function searchReanime(query, genre = null) {
 }
 __name(searchReanime, "searchReanime");
 async function fetchAnimeDetail(animeId) {
-  const res = await fetch(`${BASE}/api/v1/anime/${animeId}`, { headers: H });
+  const res = await reanimeFetch(`/api/v1/anime/${animeId}`);
   if (!res.ok) return null;
   return res.json().catch(() => null);
 }
@@ -201,7 +220,7 @@ async function resolveSeries(anilistId, ctx = {}) {
 }
 __name(resolveSeries, "resolveSeries");
 async function fetchEpisodesList(animeId, limit = 2000) {
-  const data = await fetch(`${BASE}/api/v1/anime/${animeId}/episodes?${new URLSearchParams({ limit })}`, { headers: H }).then(async (r) => {
+  const data = await reanimeFetch(`/api/v1/anime/${animeId}/episodes?${new URLSearchParams({ limit })}`).then(async (r) => {
     const _raw = await r.text();
     if (!r.ok) { const _e = new Error(`reanime episodes ${r.status}`); _e.rawBody = _raw; throw _e; }
     try { return JSON.parse(_raw); } catch (_pe) { _pe.rawBody = _raw; throw _pe; }
@@ -314,7 +333,7 @@ async function resolveStream3(anilistId, audio, ep) {
   // 1. FAST-PATH: Direct /api/flix/${anilistId}/${ep} without blocking on title search
   let flixData = null;
   try {
-    const flixRes = await fetch(`${BASE}/api/flix/${anilistId}/${ep}`, { headers: H });
+    const flixRes = await reanimeFetch(`/api/flix/${anilistId}/${ep}`);
     if (flixRes.ok) {
       flixData = await flixRes.json().catch(() => null);
     }
@@ -376,12 +395,12 @@ async function resolveStream3(anilistId, audio, ep) {
   const title2 = series.title;
   const slug = series.animeId;
   const [watchRes, fallbackFlixRes] = await Promise.allSettled([
-    fetch(`${BASE}/api/watch/${slug}/${ep}`, { headers: H }).then(async (r) => {
+    reanimeFetch(`/api/watch/${slug}/${ep}`).then(async (r) => {
       const _raw = await r.text();
       if (!r.ok) { const _e = new Error(`watch ${r.status}`); _e.rawBody = _raw; throw _e; }
       try { return JSON.parse(_raw); } catch (_pe) { _pe.rawBody = _raw; throw _pe; }
     }),
-    fetch(`${BASE}/api/flix/${anilistId}/${ep}`, { headers: H }).then(async (r) => {
+    reanimeFetch(`/api/flix/${anilistId}/${ep}`).then(async (r) => {
       const _raw = await r.text();
       if (!r.ok) { const _e = new Error(`flix ${r.status}`); _e.rawBody = _raw; throw _e; }
       try { return JSON.parse(_raw); } catch (_pe) { _pe.rawBody = _raw; throw _pe; }
