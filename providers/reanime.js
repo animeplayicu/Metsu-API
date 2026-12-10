@@ -569,8 +569,8 @@ async function handleStream3(anilistId, audio, epNum, request = null, env = {}) 
     headers: {
       "User-Agent": request?.headers?.get("User-Agent") || UA5,
       Accept: "*/*",
-      Referer: request?.headers?.get("Referer") || `${FLIX}/`,
-      Origin: request?.headers?.get("Origin") || `https://${reqHost}`,
+      Referer: request?.headers?.get("Referer") || `${proto}//${reqHost}/`,
+      Origin: request?.headers?.get("Origin") || `${proto}//${reqHost}`,
     },
   });
 

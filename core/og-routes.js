@@ -26,26 +26,32 @@ import reanimeHandler from "../providers/reanime.js";
 import zokoHandler from "../providers/zoko.js";
 import animeggHandler from "../providers/animegg.js";
 import anipmbetaHandler from "../providers/anipmbeta.js";
+import strmcxHandler from "../providers/strmcx.js";
+import anipmHandler from "../providers/anipm.js";
 import { getAsync, setAsync, isFresh, WATCH_TTL } from "./smartcache.js";
 
 const SERVER_META = {
   ree:   { id: "ree",     name: "ree",   tip: "Soft Sub, Fast, Multi Quality" },
   bee:   { id: "bee",     name: "bee",   tip: "Soft Sub, Multi Quality (Zoko)" },
+  sun:   { id: "sun",     name: "sun",   tip: "Soft Sub, Multi Quality, Fast" },
   gg:    { id: "animegg", name: "gg",    tip: "Hard Sub, Multi Quality" },
   kite:  { id: "kite",    name: "kite",  tip: "Soft Sub, Fast, Multi Quality" },
+  pam:   { id: "pam",     name: "pam",   tip: "Soft Sub, Multi Quality" },
   cloud: { id: "cloud",   name: "cloud", tip: "Embed Player, Soft Sub, DL" },
 };
 
-const ORDER_RELEASING = ["ree", "bee", "kite", "cloud"];
-const ORDER_FINISHED  = ["bee", "kite", "ree", "cloud"];
+const ORDER_RELEASING = ["ree", "bee", "sun", "kite", "pam", "cloud"];
+const ORDER_FINISHED  = ["bee", "kite", "ree", "sun", "pam", "cloud"];
 
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
   if (!s || s === "auto" || s === "default") return "auto";
   if (s === "ree" || s === "reanime") return "ree";
   if (s === "bee" || s === "zoko" || s === "hianime") return "bee";
+  if (s === "sun" || s === "strmcx") return "sun";
   if (s === "gg" || s === "animegg") return "gg";
-  if (s === "kite" || s === "anipmbeta" || s === "anipm" || s === "pm") return "kite";
+  if (s === "kite" || s === "anipmbeta") return "kite";
+  if (s === "pam" || s === "pum" || s === "anipm" || s === "pm") return "pam";
   if (s === "cloud" || s === "flixcloud") return "cloud";
   return s;
 }
@@ -155,10 +161,14 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
     res = await reanimeHandler.fetch(buildInternalRequest(requestUrl, `/watch/${id}/${audio}/${ep}`), env);
   } else if (key === "bee") {
     res = await zokoHandler.fetch(buildInternalRequest(requestUrl, `/watch/zoko/${id}/${audio}/zoko-${ep}`), env);
+  } else if (key === "sun") {
+    res = await strmcxHandler.fetch(buildInternalRequest(requestUrl, `/watch/strmcx/${id}/${audio}/strmcx-${ep}`), env);
   } else if (key === "gg") {
     res = await animeggHandler.fetch(buildInternalRequest(requestUrl, `/watch/animegg/${id}/${audio}/animegg-${ep}`), env);
   } else if (key === "kite") {
     res = await anipmbetaHandler.fetch(buildInternalRequest(requestUrl, `/watch/anipmbeta/${id}/${audio}/anipmbeta-${ep}`), env);
+  } else if (key === "pam") {
+    res = await anipmHandler.fetch(buildInternalRequest(requestUrl, `/watch/anipm/${id}/${audio}/anipm-${ep}`), env);
   } else {
     return null;
   }
@@ -208,8 +218,10 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   const refererMap = {
     ree: "https://reanime.cz/",
     bee: "https://zokoanime.video/",
+    sun: "https://strm.cx/",
     gg: "https://www.animegg.org/",
     kite: "https://anipm.to/",
+    pam: "https://embed.settlar.io/",
   };
   const subRef = data.referer || refererMap[key] || "https://animetsu.site/";
   const subs = normalizeSubs(data.subtitles || data.tracks || streamCandidates[0]?.subtitles, effectiveOrigin, subRef);
