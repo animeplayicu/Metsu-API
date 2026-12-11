@@ -32,7 +32,7 @@ import { getAsync, setAsync, isFresh, WATCH_TTL } from "./smartcache.js";
 
 const SERVER_META = {
   ree:   { id: "ree",     name: "ree",   tip: "Soft Sub, Fast, Multi Quality" },
-  bee:   { id: "bee",     name: "bee",   tip: "Soft Sub, Multi Quality (Zoko)" },
+  bee:   { id: "bee",     name: "bee",   tip: "Soft Sub, Multi Quality" },
   sun:   { id: "sun",     name: "sun",   tip: "Soft Sub, Multi Quality, Fast" },
   gg:    { id: "animegg", name: "gg",    tip: "Hard Sub, Multi Quality" },
   kite:  { id: "kite",    name: "kite",  tip: "Soft Sub, Fast, Multi Quality" },
@@ -443,7 +443,8 @@ export async function handleOgRoutes(request, env, rawPath, url) {
 
     const cacheKey = `og:oppai:v2:${id}:${ep}:${audio}:${reqServer}`;
     const cached = await getAsync(cacheKey);
-    if (cached && isFresh(cached)) {
+    const isStalePam = reqServer === "pam" && !String(cached?.data?.sources?.[0]?.url || "").includes("m3u8");
+    if (cached && isFresh(cached) && !isStalePam) {
       return jsonWithHeaders(cached.data, 200, cdnCacheHeaders(600, 300, 300));
     }
 
