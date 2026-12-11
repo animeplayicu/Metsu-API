@@ -286,8 +286,8 @@ function decryptFlixManifest(rawString, keyBase64) {
 function detectDefaultHeaders(targetUrl) {
   const host = targetUrl.hostname.toLowerCase();
 
-  // Flixcloud / Reanime / Atomic CDN
-  if (host.includes("flixcloud") || host.includes("reanime") || host.includes("atomic4cdn") || host.includes("rundowncdn")) {
+  // Flixcloud / Reanime / Atomic CDN / Fernbucket
+  if (host.includes("flixcloud") || host.includes("reanime") || host.includes("atomic4cdn") || host.includes("rundowncdn") || host.includes("fernbucket")) {
     return {
       referer: "https://flixcloud.cc/",
       origin: "https://flixcloud.cc",
@@ -917,6 +917,20 @@ async function handleRequest(request, env = {}, ctx = null) {
         rawContentType = retryContentType;
       }
     } catch {}
+  }
+
+  // Never cache or wrap upstream 4xx/5xx error responses as 200 immutable segments
+  if (!upstreamResponse.ok && upstreamResponse.status !== 206) {
+    const errBody = await upstreamResponse.arrayBuffer().catch(() => new ArrayBuffer(0));
+    return new Response(errBody, {
+      status: upstreamResponse.status,
+      statusText: upstreamResponse.statusText,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": rawContentType || "application/json",
+        "Cache-Control": "no-store",
+      },
+    });
   }
 
   // Final URL after any redirects
