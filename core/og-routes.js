@@ -444,7 +444,8 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     const cacheKey = `og:oppai:v2:${id}:${ep}:${audio}:${reqServer}`;
     const cached = await getAsync(cacheKey);
     const isStalePam = reqServer === "pam" && !String(cached?.data?.sources?.[0]?.url || "").includes("m3u8");
-    if (cached && isFresh(cached) && !isStalePam) {
+    const isStaleRee = reqServer === "ree" && !String(cached?.data?.sources?.[0]?.url || "").includes("pref_audio=");
+    if (cached && isFresh(cached) && !isStalePam && !isStaleRee) {
       return jsonWithHeaders(cached.data, 200, cdnCacheHeaders(600, 300, 300));
     }
 
@@ -452,7 +453,8 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       try {
         const result = await resolveSingleProvider(key, id, ep, audio, request.url, env);
         if (result && result.sources?.length) {
-          await setAsync(cacheKey, result, WATCH_TTL);
+          const ttl = key === "ree" ? 15 * 60_000 : WATCH_TTL;
+          await setAsync(cacheKey, result, ttl);
           return jsonWithHeaders(result, 200, cdnCacheHeaders(600, 300, 300));
         }
       } catch {}

@@ -186,8 +186,13 @@ const FLIX_SEGMENT_XOR_KEY = new Uint8Array([
 let _wreqFetch = null;
 async function getWreqFetch() {
   if (_wreqFetch !== null) return _wreqFetch;
+  if (typeof caches !== "undefined") {
+    _wreqFetch = false;
+    return false;
+  }
   try {
-    const mod = await import("../core/wreq.js");
+    const wreqPath = ["..", "core", "wreq.js"].join("/");
+    const mod = await import(wreqPath);
     _wreqFetch = mod.wreqFetch;
   } catch {
     _wreqFetch = false;
@@ -197,6 +202,22 @@ async function getWreqFetch() {
 
 // In-memory cache for fast-path 302 redirects (e.g. AnimeGG -> vidcache storage origins)
 const redirectCache = new Map();
+// Short cooldown cache for hosts blocked by origin VPS IP (e.g. fernbucket / lostdreamland -> CF relay)
+const relayCooldownCache = new Map();
+
+async function fetchViaCfRelay(targetHref, method, referer, userAgent, range, env) {
+  const relayBase = (env?.CF_PROXY_RELAY || "https://anivexa-proxy.apiplay.workers.dev/").trim();
+  const relayUrl = new URL(relayBase);
+  relayUrl.searchParams.set("url", targetHref);
+  if (referer) relayUrl.searchParams.set("ref", referer);
+  const relayHeaders = { "User-Agent": userAgent, Accept: "*/*" };
+  if (range) relayHeaders.Range = range;
+  return fetch(relayUrl.toString(), {
+    method,
+    headers: relayHeaders,
+    redirect: "follow",
+  });
+}
 
 /**
  * Unwrap Flixcloud PNG/WebP disguised & XOR-encrypted MPEG-TS chunks
@@ -286,8 +307,8 @@ function decryptFlixManifest(rawString, keyBase64) {
 function detectDefaultHeaders(targetUrl) {
   const host = targetUrl.hostname.toLowerCase();
 
-  // Flixcloud / Reanime / Atomic CDN / Fernbucket / Lostdreamland
-  if (host.includes("flixcloud") || host.includes("reanime") || host.includes("atomic4cdn") || host.includes("rundowncdn") || host.includes("fernbucket") || host.includes("lostdreamland")) {
+  // Flixcloud / Reanime / Atomic CDN / Fernbucket / Lostdreamland / CometCDN
+  if (host.includes("flixcloud") || host.includes("reanime") || host.includes("atomic4cdn") || host.includes("rundowncdn") || host.includes("fernbucket") || host.includes("lostdreamland") || host.includes("cometcdn")) {
     return {
       referer: "https://flixcloud.cc/",
       origin: "https://flixcloud.cc",
@@ -438,8 +459,21 @@ async function rewriteM3U8(content, baseUrl, proxyOrigin, context) {
     }
 
     if (trimmed.startsWith("#")) {
+      // Rewrite DEFAULT/AUTOSELECT audio track when ?pref_audio=dub|sub is requested
+      if (trimmed.startsWith("#EXT-X-MEDIA:TYPE=AUDIO") && context.prefAudio) {
+        const isDub = context.prefAudio === "dub";
+        const isEng = /LANGUAGE="?eng?"?/i.test(line) || /NAME="?[^"]*english/i.test(line);
+        const isJpn = /LANGUAGE="?(ja|jpn)"?/i.test(line) || /NAME="?[^"]*(native|japanese)/i.test(line);
+        if (isDub) {
+          if (isEng) line = line.replace(/DEFAULT=(NO|YES)/i, "DEFAULT=YES").replace(/AUTOSELECT=(NO|YES)/i, "AUTOSELECT=YES");
+          else if (isJpn) line = line.replace(/DEFAULT=(NO|YES)/i, "DEFAULT=NO");
+        } else {
+          if (isJpn) line = line.replace(/DEFAULT=(NO|YES)/i, "DEFAULT=YES").replace(/AUTOSELECT=(NO|YES)/i, "AUTOSELECT=YES");
+          else if (isEng) line = line.replace(/DEFAULT=(NO|YES)/i, "DEFAULT=NO");
+        }
+      }
       // Tags with URI="..." (e.g. #EXT-X-KEY, #EXT-X-MEDIA, #EXT-X-MAP, #EXT-X-PRELOAD-HINT)
-      if (trimmed.includes('URI="')) {
+      if (line.includes('URI="')) {
         const matches = [...line.matchAll(/URI="([^"]+)"/g)];
         let updated = line;
         for (const m of matches) {
@@ -766,6 +800,8 @@ async function handleRequest(request, env = {}, ctx = null) {
   const origin = reqUrl.searchParams.get("origin") || detected.origin;
   const userAgent = reqUrl.searchParams.get("ua") || DEFAULT_UA;
   const customHeadersParam = reqUrl.searchParams.get("headers");
+  const prefAudioParam = (reqUrl.searchParams.get("pref_audio") || "").toLowerCase();
+  const prefAudio = prefAudioParam === "sub" || prefAudioParam === "dub" ? prefAudioParam : "";
 
   const context = {
     pathname: reqUrl.pathname,
@@ -774,6 +810,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     key: keyParam,
     ua: userAgent,
     customHeaders: customHeadersParam,
+    prefAudio,
     secret: proxySecret,
   };
 
@@ -808,11 +845,16 @@ async function handleRequest(request, env = {}, ctx = null) {
     } catch {}
   }
 
-  const isCfHost = targetUrl.hostname.toLowerCase().includes("settlar") ||
-                   targetUrl.hostname.toLowerCase().includes("anipm") ||
-                   targetUrl.hostname.toLowerCase().includes("cno.to") ||
-                   targetUrl.hostname.toLowerCase().includes("fernbucket") ||
-                   targetUrl.hostname.toLowerCase().includes("lostdreamland");
+  const hostLow = targetUrl.hostname.toLowerCase();
+  const isCfHost = hostLow.includes("settlar") ||
+                   hostLow.includes("anipm") ||
+                   hostLow.includes("cno.to") ||
+                   hostLow.includes("fernbucket") ||
+                   hostLow.includes("lostdreamland");
+  const isBlockedFlixCdn =
+    hostLow.includes("fernbucket") ||
+    hostLow.includes("lostdreamland") ||
+    hostLow.includes("cometcdn");
 
   // Fast-path for cached 302 redirects (e.g. AnimeGG -> vidcache storage origins)
   const fastPathTarget = redirectCache.get(targetUrl.href);
@@ -821,7 +863,23 @@ async function handleRequest(request, env = {}, ctx = null) {
   let upstreamResponse;
   const wreq = await getWreqFetch();
 
-  if (isCfHost && wreq) {
+  // If this CDN host recently blocked direct VPS IP, go directly via CF relay first
+  const cooldownUntil = isBlockedFlixCdn ? (relayCooldownCache.get(hostLow) || 0) : 0;
+  if (
+    typeof caches === "undefined" &&
+    cooldownUntil > Date.now() &&
+    !hostLow.includes("workers.dev")
+  ) {
+    try {
+      const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env);
+      const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
+      if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
+        upstreamResponse = relayRes;
+      }
+    } catch {}
+  }
+
+  if (!upstreamResponse && isCfHost && wreq) {
     try {
       const headersObj = Object.fromEntries(upstreamHeaders.entries());
       upstreamResponse = await wreq(activeFetchUrl, {
@@ -900,7 +958,7 @@ async function handleRequest(request, env = {}, ctx = null) {
 
   let rawContentType = (upstreamResponse.headers.get("content-type") || "").toLowerCase();
 
-  // If upstream returned 403 or HTML challenge when expecting media, retry once with wreq
+  // If upstream returned 403/404 or HTML challenge when expecting media, retry once with wreq or CF Worker relay
   if (
     wreq &&
     !isCfHost &&
@@ -917,6 +975,27 @@ async function handleRequest(request, env = {}, ctx = null) {
       if (retryRes.status === 200 && !retryContentType.includes("text/html")) {
         upstreamResponse = retryRes;
         rawContentType = retryContentType;
+      }
+    } catch {}
+  }
+
+  // Fallback via Cloudflare Worker relay when VPS IP is blocked by fernbucket/lostdreamland/cometcdn (returns 404/403 JSON)
+  if (
+    typeof caches === "undefined" &&
+    isBlockedFlixCdn &&
+    !upstreamResponse.ok &&
+    !hostLow.includes("workers.dev")
+  ) {
+    try {
+      const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env);
+      const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
+      if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
+        upstreamResponse = relayRes;
+        rawContentType = relayCt;
+        relayCooldownCache.set(hostLow, Date.now() + 300_000);
+        if (relayCooldownCache.size > 100) {
+          relayCooldownCache.delete(relayCooldownCache.keys().next().value);
+        }
       }
     } catch {}
   }
@@ -984,15 +1063,16 @@ async function handleRequest(request, env = {}, ctx = null) {
     rawBytes[5] === 0x33 && // '3'
     rawBytes[6] === 0x55;   // 'U'
 
-  const isM3U8Url =
+  const isM3U8PlaylistUrl =
     isDirectExtM3U ||
     targetUrl.pathname.endsWith(".m3u8") ||
     targetUrl.search.includes(".m3u8") ||
     targetUrl.href.includes(".m3u8") ||
-    targetUrl.pathname.endsWith(".key") ||
     rawContentType.includes("application/vnd.apple.mpegurl") ||
     rawContentType.includes("application/x-mpegurl") ||
     rawContentType.includes("audio/x-mpegurl");
+
+  const isM3U8Url = isM3U8PlaylistUrl || targetUrl.pathname.endsWith(".key");
 
   // If this might be an M3U8 playlist or encryption key
   if (isM3U8Url) {
@@ -1004,9 +1084,21 @@ async function handleRequest(request, env = {}, ctx = null) {
     if (decryptedText.startsWith("#EXTM3U")) {
       const rewritten = await rewriteM3U8(decryptedText, finalBaseUrl, proxyOrigin, context);
       const isMaster = targetUrl.pathname.endsWith("master.m3u8");
-      const cacheControl = isMaster
-        ? "public, max-age=600, s-maxage=600"
-        : "public, max-age=7200, s-maxage=7200";
+      // Flixcloud ?token= master manifests emit short-lived (120s) child playlist tokens;
+      // never cache them at CDN/browser so players always receive fresh child playlist tokens,
+      // while immutable segments and resolved inner playlists stay edge-cached.
+      const hasShortLivedChildren =
+        isMaster &&
+        targetUrl.hostname.toLowerCase().includes("flixcloud") &&
+        targetUrl.searchParams.has("token") &&
+        !keyParam;
+
+      const cacheControl = hasShortLivedChildren
+        ? "no-store, no-cache, must-revalidate"
+        : isMaster
+          ? "public, max-age=300, s-maxage=300"
+          : "public, max-age=7200, s-maxage=7200";
+      const cdnCacheControl = hasShortLivedChildren ? "no-store" : cacheControl;
 
       const playlistResponse = new Response(rewritten, {
         status: 200,
@@ -1014,12 +1106,12 @@ async function handleRequest(request, env = {}, ctx = null) {
           ...corsHeaders,
           "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
           "Cache-Control": cacheControl,
-          "CDN-Cache-Control": cacheControl,
-          "Cloudflare-CDN-Cache-Control": cacheControl,
+          "CDN-Cache-Control": cdnCacheControl,
+          "Cloudflare-CDN-Cache-Control": cdnCacheControl,
         },
       });
 
-      if (cache && cacheKey && request.method === "GET") {
+      if (!hasShortLivedChildren && cache && cacheKey && request.method === "GET") {
         ctx?.waitUntil?.(cache.put(cacheKey, playlistResponse.clone()));
       }
 
@@ -1073,6 +1165,26 @@ async function handleRequest(request, env = {}, ctx = null) {
           "Cache-Control": "public, max-age=300",
         },
       });
+    }
+
+    // Never cache or pass raw encrypted/invalid .m3u8 responses (e.g. missing key or expired token ciphertext)
+    if (isM3U8PlaylistUrl) {
+      return new Response(
+        JSON.stringify({
+          error: "Encrypted or invalid M3U8 playlist returned by upstream",
+          hint: keyParam ? "Decryption key did not produce #EXTM3U" : "Missing decryption key or expired token",
+        }),
+        {
+          status: 502,
+          headers: {
+            ...corsHeaders,
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "CDN-Cache-Control": "no-store",
+            "Cloudflare-CDN-Cache-Control": "no-store",
+          },
+        }
+      );
     }
 
     return new Response(arrayBuf, {
