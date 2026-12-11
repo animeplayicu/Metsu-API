@@ -285,7 +285,7 @@ async function handleWatch(anilistId, audio, epNum, ctx = {}) {
       const ref = resolved.referer || "https://embed.settlar.io/";
       streams.push({
         url: resolved.url,
-        proxied_url: `/proxy?url=${encodeURIComponent(resolved.url)}&ref=${encodeURIComponent(ref)}`,
+        proxied_url: `/proxy?url=${encodeURIComponent(resolved.url)}&ref=${encodeURIComponent(ref)}&ext=.m3u8`,
         type: "hls",
         server: "Ani.pm",
         referer: ref,

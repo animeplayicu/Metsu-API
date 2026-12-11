@@ -199,11 +199,14 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
       }];
     }
   } else {
-    const primaryUrl = absUrl(
+    let primaryUrl = absUrl(
       data.proxied_stream_url || data.stream_url || streamCandidates[0]?.proxied_url || streamCandidates[0]?.url || "",
       effectiveOrigin
     );
     if (primaryUrl) {
+      if (!primaryUrl.toLowerCase().includes("m3u8")) {
+        primaryUrl += (primaryUrl.includes("?") ? "&" : "?") + "ext=.m3u8";
+      }
       sources = [{
         url: primaryUrl,
         quality: streamCandidates[0]?.quality || "1080p",

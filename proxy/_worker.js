@@ -286,8 +286,8 @@ function decryptFlixManifest(rawString, keyBase64) {
 function detectDefaultHeaders(targetUrl) {
   const host = targetUrl.hostname.toLowerCase();
 
-  // Flixcloud / Reanime / Atomic CDN / Fernbucket
-  if (host.includes("flixcloud") || host.includes("reanime") || host.includes("atomic4cdn") || host.includes("rundowncdn") || host.includes("fernbucket")) {
+  // Flixcloud / Reanime / Atomic CDN / Fernbucket / Lostdreamland
+  if (host.includes("flixcloud") || host.includes("reanime") || host.includes("atomic4cdn") || host.includes("rundowncdn") || host.includes("fernbucket") || host.includes("lostdreamland")) {
     return {
       referer: "https://flixcloud.cc/",
       origin: "https://flixcloud.cc",
@@ -810,7 +810,9 @@ async function handleRequest(request, env = {}, ctx = null) {
 
   const isCfHost = targetUrl.hostname.toLowerCase().includes("settlar") ||
                    targetUrl.hostname.toLowerCase().includes("anipm") ||
-                   targetUrl.hostname.toLowerCase().includes("cno.to");
+                   targetUrl.hostname.toLowerCase().includes("cno.to") ||
+                   targetUrl.hostname.toLowerCase().includes("fernbucket") ||
+                   targetUrl.hostname.toLowerCase().includes("lostdreamland");
 
   // Fast-path for cached 302 redirects (e.g. AnimeGG -> vidcache storage origins)
   const fastPathTarget = redirectCache.get(targetUrl.href);
@@ -1086,11 +1088,21 @@ async function handleRequest(request, env = {}, ctx = null) {
 
   // Subtitle handler (.vtt / .srt / .ass / ?vtt=1) -> always serve WEBVTT (text/vtt; charset=utf-8)
   const pathLow = targetUrl.pathname.toLowerCase();
-  const urlLow = finalBaseUrl.toLowerCase();
+  let finalPathLow = "";
+  try {
+    finalPathLow = new URL(finalBaseUrl).pathname.toLowerCase();
+  } catch {}
   const wantVtt = reqUrl.searchParams.get("vtt") === "1";
-  const isVtt = pathLow.endsWith(".vtt") || urlLow.includes(".vtt");
-  const isSrt = pathLow.endsWith(".srt") || urlLow.includes(".srt");
-  const isAss = pathLow.endsWith(".ass") || pathLow.endsWith(".ssa") || urlLow.includes(".ass") || urlLow.includes(".ssa");
+  const isMediaBinary =
+    !wantVtt &&
+    (/\.(ts|m4s|mp4|m4a|aac|mp3|png|webp|jpg|jpeg|bin|key)$/i.test(pathLow) ||
+      /\.(ts|m4s|mp4|m4a|aac|mp3|png|webp|jpg|jpeg|bin|key)$/i.test(finalPathLow) ||
+      rawContentType.startsWith("video/") ||
+      rawContentType.startsWith("audio/") ||
+      (rawBytes.length > 0 && rawBytes[0] === 0x47));
+  const isVtt = !isMediaBinary && (pathLow.endsWith(".vtt") || finalPathLow.endsWith(".vtt") || rawContentType.includes("text/vtt"));
+  const isSrt = !isMediaBinary && (pathLow.endsWith(".srt") || finalPathLow.endsWith(".srt") || rawContentType.includes("subrip"));
+  const isAss = !isMediaBinary && (pathLow.endsWith(".ass") || pathLow.endsWith(".ssa") || finalPathLow.endsWith(".ass") || finalPathLow.endsWith(".ssa"));
 
   if (wantVtt || isVtt || isSrt || isAss) {
     const rawSub = new TextDecoder("utf-8").decode(rawBytes).replace(/^\uFEFF/, "");

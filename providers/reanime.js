@@ -281,10 +281,19 @@ async function resolveStream3(anilistId, audio, ep) {
   const byPrio = (arr) => arr.slice().sort((a, b) => (order[a.serverName] ?? 9) - (order[b.serverName] ?? 9));
   const audioTypes = audio === "sub" ? ["sub", "s-sub"] : ["dub", "s-dub"];
 
-  // 0. ULTRA-FAST-PATH: AniDream direct pre-decrypted RPC stream (No WASM / cipher decryption required!)
+  // 0. ULTRA-FAST-PATH: AniDream direct pre-decrypted RPC stream (HD-2 primary, HD-1 fallback)
   try {
     const isDub = audio === "dub";
-    const adData = await fetchAniDreamStream(anilistId, ep, isDub);
+    let adData = await fetchAniDreamStream(anilistId, ep, isDub, 2).catch(() => null);
+    let adServerName = "HD-2";
+    let adVer = 2;
+    if (!adData?.streamUrl) {
+      adData = await fetchAniDreamStream(anilistId, ep, isDub, 1).catch(() => null);
+      if (adData?.streamUrl) {
+        adServerName = "HD-1";
+        adVer = 1;
+      }
+    }
     if (adData?.streamUrl) {
       const topStream = {
         url: adData.streamUrl,
@@ -298,9 +307,9 @@ async function resolveStream3(anilistId, audio, ep) {
       };
 
       const serverItem = {
-        serverName: "HD-2",
+        serverName: adServerName,
         dataType: audio,
-        dataLink: `https://flixcloud.cc/e/${adData.fileCode || ""}?v=2${isDub ? "&a=1" : ""}`
+        dataLink: `https://flixcloud.cc/e/${adData.fileCode || ""}?v=${adVer}${isDub ? "&a=1" : ""}`
       };
 
       // Non-blocking series lookup for title/slug
