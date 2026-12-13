@@ -3,7 +3,8 @@ import { getMedia } from '../core/anilist.js';
 import { extractFlixcloud } from "../extractors/index.js";
 import { buildTitleSearchQueries, buildTitles } from '../core/new-provider-utils.js';
 import { get as cacheGet, set as cacheSet, isFresh as cacheIsFresh, SHOW_IDENTITY_TTL } from '../core/smartcache.js';
-import proxyHandler from '../proxy/_worker.js';
+import proxyHandler, { signProxyUrl } from '../proxy/_worker.js';
+import { createStreamCheck } from './reanime-check.js';
 
 var BASE = "https://reanime.bz";
 var REANIME_DOMAINS = ["https://reanime.bz", "https://reanime.cz"];
@@ -315,27 +316,7 @@ async function handleEpisodes3(anilistId, url) {
   });
 }
 __name(handleEpisodes3, "handleEpisodes");
-async function validateAniDreamManifest(masterUrl) {
-  if (!masterUrl || typeof masterUrl !== "string") return false;
-  try {
-    const mHeaders = { "User-Agent": UA5, Referer: `${FLIX}/`, Origin: FLIX, Accept: "*/*" };
-    const mRes = await fetch(masterUrl, { headers: mHeaders, signal: AbortSignal.timeout(3000) });
-    if (!mRes.ok) return false;
-    const mText = (await mRes.text()).trim();
-    if (!mText.startsWith("#EXTM3U")) return false;
-    const childRel = mText.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#"));
-    if (!childRel) return true;
-    const childUrl = new URL(childRel, mRes.url || masterUrl).href;
-    const cRes = await fetch(childUrl, { headers: mHeaders, signal: AbortSignal.timeout(3000) });
-    if (!cRes.ok) return false;
-    const cText = (await cRes.text()).trim();
-    return cText.startsWith("#EXTM3U");
-  } catch {
-    return false;
-  }
-}
-
-async function decryptFlixServers(servers, audio) {
+async function decryptFlixServers(servers, audio, check) {
   const seenServers = new Set();
   const uniqueServers = servers.filter((s) => {
     const key = `${s.serverName}:${s.dataType}:${s.dataLink}`;
@@ -364,6 +345,7 @@ async function decryptFlixServers(servers, audio) {
         headers: H,
         referer: `${BASE}/`,
       });
+      if (!await check(stream)) throw new Error("ReAnime playlist or segment unavailable");
       return { server, stream, index };
     } catch (error) {
       return { server, error: error.message, index };
@@ -378,7 +360,14 @@ async function decryptFlixServers(servers, audio) {
   };
 }
 
-async function resolveStream3(anilistId, audio, ep) {
+const serverRetryAt = new Map();
+
+async function resolveStream3(anilistId, audio, ep, env) {
+  const secret = env?.PROXY_SECRET || globalThis.process?.env?.PROXY_SECRET;
+  const check = createStreamCheck(async (stream) => {
+    const path = buildReanimeProxyUrl(stream.url, stream.key ?? stream.playlist_key, `${FLIX}/`, audio);
+    return signProxyUrl(path, secret);
+  }, request => proxyHandler.fetch(request, env));
   const order = { "HD-2": 0, "HD-1": 1, "H-SUB": 2 };
   const byPrio = (arr) => arr.slice().sort((a, b) => (order[a.serverName] ?? 9) - (order[b.serverName] ?? 9));
   const audioTypes = audio === "sub" ? ["sub", "s-sub"] : ["dub", "s-dub"];
@@ -390,24 +379,27 @@ async function resolveStream3(anilistId, audio, ep) {
     let adServerName = "HD-2";
     let adVer = 2;
 
-    for (const [srvNum, srvName] of [[2, "HD-2"], [1, "HD-1"]]) {
-      let candidate = null;
-      let unreachable = false;
+    // Prefer a healthy CDN for 30 seconds, but always allow the other as fallback.
+    const choices = [[2, "HD-2"], [1, "HD-1"]];
+    const now = Date.now();
+    choices.sort(([a], [b]) => Math.max(0, (serverRetryAt.get(a) || 0) - now)
+      - Math.max(0, (serverRetryAt.get(b) || 0) - now));
+    for (const [srvNum, srvName] of choices) {
+      let candidate;
       try {
         candidate = await fetchAniDreamStream(anilistId, ep, isDub, srvNum);
-      } catch (err) {
-        const msg = String(err?.message || "");
-        if (/timeout|aborted|fetch failed|status 5\d\d/i.test(msg) || err?.name === "TimeoutError" || err?.name === "AbortError") {
-          unreachable = true;
-        }
+      } catch {
+        continue;
       }
-      if (candidate?.streamUrl && await validateAniDreamManifest(candidate.streamUrl)) {
+      if (!candidate?.streamUrl) continue;
+      if (await check({ url: candidate.streamUrl })) {
+        serverRetryAt.delete(srvNum);
         adData = candidate;
         adServerName = srvName;
         adVer = srvNum;
         break;
       }
-      if (unreachable) break;
+      serverRetryAt.set(srvNum, Date.now() + 30000);
     }
 
     if (adData?.streamUrl) {
@@ -469,7 +461,7 @@ async function resolveStream3(anilistId, audio, ep) {
     : [];
 
   if (flixServers.length > 0) {
-    const { uniqueServers, streams, failedServers } = await decryptFlixServers(flixServers, audio);
+    const { uniqueServers, streams, failedServers } = await decryptFlixServers(flixServers, audio, check);
     if (streams.length > 0) {
       // Background non-blocking series lookup to get title/slug if available
       let series = null;
@@ -523,7 +515,7 @@ async function resolveStream3(anilistId, audio, ep) {
   }
   const servers = byPrio(links.filter((s) => audioTypes.includes(s.dataType)));
   if (!servers.length) throw Object.assign(new Error(`No ${audio} servers for "${title2}" ep ${ep}`), { status: 404 });
-  const { uniqueServers, decrypted, streams, failedServers } = await decryptFlixServers(servers, audio);
+  const { uniqueServers, decrypted, streams, failedServers } = await decryptFlixServers(servers, audio, check);
   if (!streams.length) {
     const error = decrypted.find((item) => item.error)?.error || "No decrypted streams";
     throw Object.assign(new Error(error), { status: 502 });
@@ -543,13 +535,13 @@ function buildReanimeProxyUrl(streamUrl, key = null, ref = "https://flixcloud.cc
   return p;
 }
 
-async function handleWatch3(anilistId, audio, epNum, origin) {
+async function handleWatch3(anilistId, audio, epNum, origin, env) {
   if (audio !== "sub" && audio !== "dub") return json3({ error: "audio must be sub or dub" }, 400);
   const ep = parseInt(epNum);
   if (isNaN(ep)) return json3({ error: `Invalid episode: ${epNum}` }, 400);
   let resolved;
   try {
-    resolved = await resolveStream3(anilistId, audio, ep);
+    resolved = await resolveStream3(anilistId, audio, ep, env);
   } catch (e) {
     return json3({ error: e.message, "Raw-ERROR": e.rawBody ?? null, stack: e.stack }, e.status ?? 500);
   }
@@ -631,12 +623,13 @@ async function handleStream3(anilistId, audio, epNum, request = null, env = {}) 
   if (isNaN(ep)) return json3({ error: `Invalid episode: ${epNum}` }, 400);
   let resolved;
   try {
-    resolved = await resolveStream3(anilistId, audio, ep);
+    resolved = await resolveStream3(anilistId, audio, ep, env);
   } catch (e) {
     return json3({ error: e.message, "Raw-ERROR": e.rawBody ?? null, stack: e.stack }, e.status ?? 500);
   }
   const topKey = resolved.stream?.key ?? resolved.stream?.playlist_key ?? null;
-  const target = buildReanimeProxyUrl(resolved.stream?.url, topKey, `${FLIX}/`) || resolved.stream?.url;
+  const target = await signProxyUrl(buildReanimeProxyUrl(resolved.stream?.url, topKey, `${FLIX}/`, audio),
+    env?.PROXY_SECRET || globalThis.process?.env?.PROXY_SECRET);
 
   const reqUrl = request ? new URL(request.url) : null;
   if (reqUrl && reqUrl.searchParams.get("redirect") === "true") {
@@ -714,7 +707,7 @@ var reanime_default = {
       m = path.match(/^\/episodes\/(\d+)$/);
       if (m) return await handleEpisodes3(m[1], url);
       m = path.match(/^\/watch\/(\d+)\/(sub|dub)\/(\d+)$/);
-      if (m) return await handleWatch3(m[1], m[2], m[3], url.origin);
+      if (m) return await handleWatch3(m[1], m[2], m[3], url.origin, env);
       m = path.match(/^\/stream\/(\d+)\/(sub|dub)\/(\d+)$/);
       if (m) return await handleStream3(m[1], m[2], m[3], request, env);
       return json3({ error: "Not found", routes: ["GET /episodes/:anilistId", "GET /watch/:anilistId/sub|dub/:ep", "GET /stream/:anilistId/sub|dub/:ep"] }, 404);

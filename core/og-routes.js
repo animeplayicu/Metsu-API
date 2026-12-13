@@ -1,3 +1,4 @@
+import aniyanHandler from "../providers/aniyan.js";
 /**
  * OG Animetsu Compatibility Routes for Metsu-API
  * - GET /api/anime/servers/:id/:ep   (Dynamic RELEASING vs FINISHED ordering)
@@ -31,6 +32,7 @@ import anipmHandler from "../providers/anipm.js";
 import { getAsync, setAsync, isFresh, WATCH_TTL } from "./smartcache.js";
 
 const SERVER_META = {
+  aniyan: { id: "aniyan", name: "AniYan", tip: "Multi Quality" },
   ree:   { id: "ree",     name: "ree",   tip: "Soft Sub, Fast, Multi Quality" },
   bee:   { id: "bee",     name: "bee",   tip: "Soft Sub, Multi Quality" },
   sun:   { id: "sun",     name: "sun",   tip: "Soft Sub, Multi Quality, Fast" },
@@ -40,8 +42,8 @@ const SERVER_META = {
   cloud: { id: "cloud",   name: "cloud", tip: "Embed Player, Soft Sub, DL" },
 };
 
-const ORDER_RELEASING = ["ree", "bee", "sun", "kite", "pam", "cloud"];
-const ORDER_FINISHED  = ["bee", "kite", "ree", "sun", "pam", "cloud"];
+const ORDER_RELEASING = ["ree", "bee", "sun", "kite", "pam", "aniyan", "cloud"];
+const ORDER_FINISHED  = ["bee", "kite", "ree", "sun", "pam", "aniyan", "cloud"];
 
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
@@ -157,7 +159,9 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   }
 
   let res;
-  if (key === "ree") {
+  if (key === "aniyan") {
+    res = await aniyanHandler.fetch(buildInternalRequest(requestUrl, `/watch/aniyan/${id}/${audio}/aniyan-${ep}`), env);
+  } else if (key === "ree") {
     res = await reanimeHandler.fetch(buildInternalRequest(requestUrl, `/watch/${id}/${audio}/${ep}`), env);
   } else if (key === "bee") {
     res = await zokoHandler.fetch(buildInternalRequest(requestUrl, `/watch/zoko/${id}/${audio}/zoko-${ep}`), env);
@@ -441,7 +445,8 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       order = [reqServer];
     }
 
-    const cacheKey = `og:oppai:v2:${id}:${ep}:${audio}:${reqServer}`;
+    const version = order.includes("ree") ? "v3" : "v2";
+    const cacheKey = `og:oppai:${version}:${id}:${ep}:${audio}:${reqServer}`;
     const cached = await getAsync(cacheKey);
     const isStalePam = reqServer === "pam" && !String(cached?.data?.sources?.[0]?.url || "").includes("m3u8");
     const isStaleRee = reqServer === "ree" && !String(cached?.data?.sources?.[0]?.url || "").includes("pref_audio=");
@@ -453,6 +458,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       try {
         const result = await resolveSingleProvider(key, id, ep, audio, request.url, env);
         if (result && result.sources?.length) {
+          if (key === "aniyan") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
           const ttl = key === "ree" ? 15 * 60_000 : WATCH_TTL;
           await setAsync(cacheKey, result, ttl);
           return jsonWithHeaders(result, 200, cdnCacheHeaders(600, 300, 300));

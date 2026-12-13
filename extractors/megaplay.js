@@ -171,7 +171,21 @@ export function canExtractMegaPlay(url) {
   return /megaplay\.[^/]+\/stream\//i.test(String(url));
 }
 
-export async function extractMegaPlayDetails(embedUrl, { fetchImpl = fetch, userAgent = DEFAULT_USER_AGENT, referer } = {}) {
+const scriptsByUrl = new Map();
+
+function cachedScript(url, load) {
+  const entry = scriptsByUrl.get(url);
+  if (entry?.until > Date.now()) return entry.promise;
+  if (scriptsByUrl.size >= 48) scriptsByUrl.delete(scriptsByUrl.keys().next().value);
+  const promise = load().catch(error => {
+    if (scriptsByUrl.get(url)?.promise === promise) scriptsByUrl.delete(url);
+    throw error;
+  });
+  scriptsByUrl.set(url, { promise, until: Date.now() + 300000 });
+  return promise;
+}
+
+export async function extractMegaPlayDetails(embedUrl, { fetchImpl = fetch, userAgent = DEFAULT_USER_AGENT, referer, cacheScripts = false } = {}) {
   const pageUrl = new URL(String(embedUrl));
   const pageHeaders = {
     "User-Agent": userAgent,
@@ -183,11 +197,25 @@ export async function extractMegaPlayDetails(embedUrl, { fetchImpl = fetch, user
   if (!fileId) throw new Error(`MegaPlay file id not found: ${embedUrl}`);
   const scriptUrls = [...pageHtml.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)]
     .map((match) => new URL(match[1], pageUrl).href);
-  const scripts = await Promise.all(scriptUrls.map(async (url) => {
-    try { return await fetchText(fetchImpl, url, { "User-Agent": userAgent, "Referer": pageUrl.href }); } catch { return null; }
+  const loadScripts = urls => Promise.all(urls.map(async (url) => {
+    const load = () => fetchText(fetchImpl, url, { "User-Agent": userAgent, "Referer": pageUrl.href });
+    try { return await (cacheScripts ? cachedScript(url, load) : load()); }
+    catch { return null; }
   }));
-  const script = scripts.find((value) => /getSources/i.test(value) && /AES-CBC/i.test(value));
-  const signingScript = scripts.find((value) => value.includes("[a-f0-9]{32}") && value.includes("token="));
+  const hasSources = value => /getSources/i.test(value) && /AES-CBC/i.test(value);
+  const hasSigning = value => value?.includes("[a-f0-9]{32}") && value.includes("token=");
+  // Skip unrelated player UI and analytics when the known client files suffice.
+  const preferred = cacheScripts ? scriptUrls.filter(url => {
+    const asset = new URL(url);
+    return asset.origin === pageUrl.origin &&
+      /\/(?:e1-player|newclient|handle-bridge)(?:\.min)?\.js$/i.test(asset.pathname);
+  }) : scriptUrls;
+  const scripts = await loadScripts(preferred);
+  if (cacheScripts && (!scripts.some(hasSources) || !scripts.some(hasSigning))) {
+    scripts.push(...await loadScripts(scriptUrls.filter(url => !preferred.includes(url))));
+  }
+  const script = scripts.find(hasSources);
+  const signingScript = scripts.find(hasSigning);
   if (!script) throw new Error(`MegaPlay client script not found: ${embedUrl}`);
   const { legacy, modern } = getMegaPlayRoutes(script);
   if (!legacy && !modern) throw new Error(`MegaPlay source routes not found: ${embedUrl}`);

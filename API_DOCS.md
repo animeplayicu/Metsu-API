@@ -175,6 +175,38 @@ GET /api/proxy/subtitle?url=...
 
 ---
 
+### Anikoto HLS
+
+- GET /watch/anikoto/16498/sub/anikoto-1 returns a validated HLS playlist URL.
+- GET /stream/anikoto/16498/dub/1 redirects to the proxy playlist.
+- GET /download/anikoto/16498/sub/1 resolves downloads independently. The fast watch response includes only cached downloads.
+
+AniList and MAL lookups run concurrently. When both fail, the provider tries the saved episode embed ID and then the Anikoto website. The response field `source` identifies the winning route as `megaplay-ani`, `megaplay-mal`, `megaplay-s-2`, or `anikoto-site`.
+Validated watch results are cached in memory for up to 30 seconds. A confirmed mapping miss is skipped for up to 60 seconds. Add `?refresh=1` to watch or stream to retry immediately after a playback error.
+The site fallback stores episode IDs under `anikoto_embed_ids` in the shared catalog, keyed by AniList ID, audio and episode. Signed playlist URLs are never written there.
+
+### AniYan
+
+Use a numeric AniList ID and either `sub` or `dub`. Kotoplay is independent.
+
+| Request | Response |
+| --- | --- |
+| GET /episodes/aniyan/16498?map=false | AniYan episode lists with chapter_id and s_id |
+| GET /watch/aniyan/16498/sub/aniyan-1 | First validated HLS playlist, proxy URL, subtitles and available skip times |
+| GET /stream/aniyan/16498/dub/1 | HTTP 302 to the signed proxy playlist when signing is enabled |
+| GET /download/aniyan/16498/sub/1 | Available download links, or an empty list |
+| GET /oppai/16498/1?server=aniyan | Frontend player response |
+
+Watch and stream accept `?refresh=1` to bypass the 30-second in-memory stream cache.
+Use `proxied_stream_url` for playback. An unavailable audio or episode returns 404.
+If all playlists fail validation, the provider returns 502.
+
+The shared `data/anikoto_database.json` stores AniYan metadata under
+`aniyan[AniList ID].episodes[episode number]`. Keep the data directory writable.
+Missing mappings are fetched on demand. Episode lists refresh after 15 minutes on request.
+Run `node scripts/aniyan-sync.js 16498 21` to refresh selected shows immediately.
+Run `node scripts/aniyan.test.js` for offline mapping and database tests.
+
 ## 7. Deployment Checklist
 1. Ensure `.env` on VPS has `CACHE_ENABLED=true` (plus `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` if using Redis).
 2. Use **Node.js 22.5+** on VPS so `node:sqlite` powers `data/views.db` (otherwise falls back to `data/views.json`).

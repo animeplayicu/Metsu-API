@@ -1,3 +1,4 @@
+import aniyanHandler from "./providers/aniyan.js";
 import { getMedia }                from "./core/anilist.js";
 import { mapAnimeIds }             from "./core/mapper.js";
 import mkissaHandler               from "./providers/mkissa.js";
@@ -171,6 +172,8 @@ async function handleApiFetch(request, env) {
       return proxyHandler.fetch(request, env);
     }
 
+    if (/^\/(watch|stream|download)\/aniyan\//.test(path)) return aniyanHandler.fetch(request, env);
+
     const ogResponse = await handleOgRoutes(request, env, path, url);
     if (ogResponse) return ogResponse;
 
@@ -241,7 +244,7 @@ async function handleApiFetch(request, env) {
     if (m) {
       const [, id, audio, ep] = m;
       return cachedWatch(
-        `watch:reanime:${id}:${audio}:${ep}`,
+        `watch:reanime:v2:${id}:${audio}:${ep}`,
         () => reanimeHandler.fetch(rewriteRequest(request, `/watch/${id}/${audio}/${ep}`), env),
         SIGNED_STREAM_WATCH_TTL
       );
@@ -255,7 +258,7 @@ async function handleApiFetch(request, env) {
 
     m = path.match(/^\/stream\/anikoto\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
     if (m) {
-      return anikotoHandler.fetch(request);
+      return anikotoHandler.fetch(request, env);
     }
 
     m = path.match(/^\/stream\/animegg\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
@@ -270,12 +273,7 @@ async function handleApiFetch(request, env) {
 
     m = path.match(/^\/watch\/anikoto\/(\d+)\/(sub|dub)\/anikoto-(\d+)\/?$/);
     if (m) {
-      const [, id, audio, ep] = m;
-      return cachedWatch(
-        `watch:anikoto:${id}:${audio}:${ep}`,
-        () => anikotoHandler.fetch(request),
-        SIGNED_STREAM_WATCH_TTL
-      );
+      return anikotoHandler.fetch(request, env);
     }
 
     m = path.match(/^\/embed\/anikoto\/(\d+)\/(?:(sub|dub)\/)?(\d+)\/?$/);

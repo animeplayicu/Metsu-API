@@ -1,11 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { saveDownloadsToDb, flushToDisk } from '../core/anikoto-downloads-db.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const DB_PATH = path.join(__dirname, '../data/anikoto_database.json');
+import { readCatalog, updateCatalog } from "../core/anikoto-store.js";
+import { saveDownloadsToDb, flushToDisk } from "../core/anikoto-downloads-db.js";
 
 const BASE = 'https://anikototv.bz';
 const MAPPER = 'https://mapper.nekostream.site/api/mal';
@@ -22,20 +16,14 @@ function sleep(ms) {
 }
 
 function loadDb() {
-  if (fs.existsSync(DB_PATH)) {
-    try {
-      return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
-    } catch (e) {
-      console.error('Error loading DB:', e.message);
-    }
-  }
-  return { by_anilist: {}, by_mal: {}, by_slug: {}, by_show_id: {} };
+  const db = readCatalog();
+  return structuredClone({ by_slug: db.by_slug, by_mal: db.by_mal, by_show_id: db.by_show_id || {} });
 }
 
 function saveDb(db) {
-  db.updated_at = new Date().toISOString();
-  db.total_anime = Object.keys(db.by_slug || {}).length;
-  fs.writeFileSync(DB_PATH, JSON.stringify(db), 'utf8');
+  return updateCatalog(latest => ({
+    ...latest, ...db, updated_at: new Date().toISOString(), total_anime: Object.keys(db.by_slug).length
+  }));
 }
 
 async function fetchRecentlyUpdated(page = 1) {
@@ -251,7 +239,7 @@ export async function runAutoSync(maxShowsToSync = 20) {
     }
   }
 
-  saveDb(db);
+  await saveDb(db);
   flushToDisk();
   console.log(`[Auto-Sync] === Completed: ${syncedEpisodesCount} episodes synced, ${newAnimeAddedCount} new anime cataloged ===`);
 

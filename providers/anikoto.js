@@ -1,5 +1,6 @@
-import fs from "node:fs";
-import path from "node:path";
+import { cachedHls, embedId, resolveHls, validatePlaylist } from "./anikoto-hls.js";
+import { signProxyUrl } from "../proxy/_worker.js";
+import { readCatalog, updateCatalog } from "../core/anikoto-store.js";
 import { getMedia } from '../core/anilist.js';
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
 import { buildTitleSearchQueries, buildTitles, decodeEntities, titleIdentityScore } from "../core/new-provider-utils.js";
@@ -13,22 +14,8 @@ const ANIZIP = "https://api.ani.zip/mappings";
 const SPOOF_REF = "https://hianimes.re/";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
-const DB_PATH = path.resolve(process.cwd(), "data/anikoto_database.json");
-let ANIKOTO_DB = { by_anilist: {}, by_mal: {}, by_slug: {}, by_show_id: {} };
-let lastDbMtime = 0;
-
-function loadAnikotoDb() {
-  try {
-    if (fs.existsSync(DB_PATH)) {
-      const stat = fs.statSync(DB_PATH);
-      if (stat.mtimeMs > lastDbMtime) {
-        ANIKOTO_DB = JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
-        lastDbMtime = stat.mtimeMs;
-      }
-    }
-  } catch {}
-}
-loadAnikotoDb();
+let ANIKOTO_DB;
+function loadAnikotoDb() { ANIKOTO_DB = readCatalog(); }
 
 const LANG_MAP = {
   en: "en", english: "en", ja: "ja", japanese: "ja",
@@ -41,7 +28,7 @@ function normalize(s) {
 }
 
 async function httpGet(url, headers = {}) {
-  const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/html,*/*", ...headers } });
+  const res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": UA, Accept: "text/html,*/*", ...headers } });
   if (!res.ok) {
     const _raw = await res.text().catch(() => null);
     const _e = new Error(`HTTP ${res.status} fetching ${url}`);
@@ -52,7 +39,7 @@ async function httpGet(url, headers = {}) {
 }
 
 async function getJSON(url, headers = {}) {
-  const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json,*/*", ...headers } });
+  const res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": UA, Accept: "application/json,*/*", ...headers } });
   if (!res.ok) {
     const _raw = await res.text().catch(() => null);
     const _e = new Error(`HTTP ${res.status} fetching ${url}`);
@@ -173,7 +160,7 @@ async function inspectAnikotoCandidate(candidate) {
 }
 
 async function findAnikotoShow(media, anizip) {
-  const cacheKey = `anikoto:show:${media.id}`;
+  const cacheKey = `anikoto:show:v2:${media.id}`;
   const cached = get(cacheKey);
   if (isFresh(cached)) {
     return cached.data;
@@ -192,8 +179,8 @@ async function findAnikotoShow(media, anizip) {
       jp: dbMatch.jp_title || "",
       showId: dbMatch.show_id,
     };
-    const inspected = await inspectAnikotoCandidate(directCandidate);
-    if (inspected && inspected.episodes?.length) {
+    const inspected = await inspectAnikotoCandidate(directCandidate).catch(() => null);
+    if (inspected?.episodes?.length && (!media.idMal || inspected.episodes.some(ep => ep.malId === Number(media.idMal)) || !inspected.episodes.some(ep => ep.malId))) {
       const showData = {
         ...inspected,
         title: media.title?.english || media.title?.romaji || inspected.name,
@@ -355,7 +342,8 @@ async function extractEmbedSource(embedUrl) {
     const host = new URL(embedUrl).hostname.toLowerCase();
     const isMega = host.includes("megaplay") || host.includes("megacloud") || host.includes("rapid-cloud") || host.includes("hianimes") || host.includes("nexabloom");
     if (!isMega) return null;
-    return await extractMegaPlayDetails(embedUrl, { userAgent: UA, referer: SPOOF_REF });
+    return await extractMegaPlayDetails(embedUrl, { userAgent: UA, referer: SPOOF_REF, cacheScripts: true,
+      fetchImpl: (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(9000) }) });
   } catch (e) {
     return null;
   }
@@ -489,55 +477,82 @@ export async function getEpisodes(anilistId, ctx = {}) {
 }
 
 async function handleWatch(anilistId, audio, epNum, ctx = {}) {
-  if (audio !== "sub" && audio !== "dub") {
-    return jsonResponse({ error: "audio must be sub or dub" }, 400);
-  }
+  const id = Number(anilistId);
+  const episode = Number(epNum);
+  if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(episode) || episode < 1 ||
+      !["sub", "dub"].includes(audio)) return jsonResponse({ error: "Invalid episode request" }, 400);
 
-  loadAnikotoDb();
-
-  const idStr = String(anilistId);
-  const dbAnime = ANIKOTO_DB.by_anilist?.[idStr] ||
-                  (ANIKOTO_DB.by_slug?.[idStr]) ||
-                  null;
-
-  const cachedEpKey = `${audio}_${epNum}`;
-  const cachedEp = dbAnime?.episodes_cache?.[cachedEpKey];
-
-  // ⚡ 1. ULTRA-FAST DATABASE CACHE HIT (0.5ms - Sub-1ms from RAM)
-  if (cachedEp && (cachedEp.embed_url || cachedEp.stream_url)) {
-    const dlFromDb = getDownloadsFromDb(anilistId, epNum, audio);
-    return jsonResponse({
-      anilistId: parseInt(anilistId),
-      malId: dbAnime?.mal_id || null,
-      episode: Number(epNum),
-      audio,
-      embed_url: cachedEp.embed_url,
-      stream_url: cachedEp.stream_url,
-      proxied_stream_url: cachedEp.proxied_stream_url || cachedEp.stream_url,
-      servers: cachedEp.servers || [],
-      streams: cachedEp.streams || [],
-      subtitles: cachedEp.subtitles || [],
-      downloads: dlFromDb?.downloads || cachedEp.downloads || [],
-      headers: cachedEp.headers || {
-        "User-Agent": UA,
-        "Referer": "https://megaplay.buzz/"
+  const key = [id, audio, episode].join(":");
+  const data = await cachedHls(key, ctx.refresh, async () => {
+    const db = readCatalog();
+    const row = db.by_anilist?.[id];
+    const verified = db.aniyan?.[id];
+    const old = row?.episodes_cache?.[audio + "_" + episode];
+    const compatible = !verified || verified.slug === row?.slug;
+    const saved = db.anikoto_embed_ids?.[key] ||
+      verified?.episodes?.[episode]?.s_id ||
+      (compatible && (embedId(old?.embed_url, audio) || old?.servers?.map(s => embedId(s.url, audio)).find(Boolean)));
+    let malId = ctx.media?.idMal || verified?.mal_id || row?.mal_id || null;
+    const result = await resolveHls({
+      id, episode, audio, saved, refresh: ctx.refresh,
+      mal: async () => {
+        if (!malId) malId = (await getMedia(id))?.idMal;
+        return malId;
       },
-      source: "anikoto-database-cache"
+      scrape: async () => {
+        const response = await scrapeWatch(id, audio, episode, ctx);
+        return { scraped: await response.json(), status: response.status };
+      }
     });
+    if (result.scraped) {
+      if (result.status !== 200) return { error: result.scraped.error, status: result.status };
+      const stream = result.scraped.streams.find(s => s.type === "hls");
+      const sid = embedId(stream?.embedUrl, audio);
+      if (sid && sid !== db.anikoto_embed_ids?.[key]) {
+        await updateCatalog(latest => ({ ...latest,
+          anikoto_embed_ids: { ...latest.anikoto_embed_ids, [key]: sid }
+        })).catch(err => console.warn("[anikoto] embed ID write", err.message));
+      }
+      return result.scraped;
+    }
+    const { link, source, details, kind } = result;
+    const server = "MegaPlay";
+    const referer = "https://megaplay.buzz/";
+    const subtitles = (details.tracks || []).filter(t => t?.file && t.kind !== "thumbnails")
+      .map(t => mapTrack(t, server));
+    const proxied = "/proxy?" + new URLSearchParams({ url: source.url, ref: referer });
+    const { intro, outro } = details;
+    const stream = { type: "hls", url: source.url, proxied_url: proxied, server, embedUrl: link,
+      referer, variant: source.variant, subtitles, intro, outro, priority: 5, isActive: true };
+    const skip_data = intro || outro ? {
+      intro: [intro?.start || 0, intro?.end || 0], outro: [outro?.start || 0, outro?.end || 0]
+    } : null;
+    return {
+      anilistId: id, malId: malId || null, episode, audio, source: "megaplay-" + kind,
+      embed_url: link, stream_url: source.url, proxied_stream_url: proxied,
+      servers: [{ name: server, type: audio, url: link, skip_data }],
+      streams: [stream, { type: "embed", url: link, server, referer, priority: 4, isActive: false }],
+      subtitles, intro, outro, downloads: getDownloadsFromDb(id, episode, audio)?.downloads || [],
+      headers: { "User-Agent": UA, Referer: referer }
+    };
+  });
+  if (data.error) return jsonResponse({ error: data.error }, data.status);
+  if (!data.streams.some(s => s.type === "hls") && !ctx.allowEmbed) {
+    return jsonResponse({ error: "No playable Anikoto HLS playlist" }, 502);
   }
+  return jsonResponse(data);
+}
 
+async function scrapeWatch(anilistId, audio, epNum, ctx) {
   const media = ctx.media || await getMedia(anilistId);
-  if (!media) {
-    return jsonResponse({ error: `Could not resolve media for AniList ID: ${anilistId}` }, 400);
-  }
-
-  const malIdNum = media.idMal || dbAnime?.mal_id || null;
+  if (!media) return jsonResponse({ error: "Could not resolve AniList media" }, 404);
+  const malIdNum = media.idMal || readCatalog().by_anilist?.[anilistId]?.mal_id || null;
 
   // FALLBACK: Classic Anikoto search and scraping pipeline
   const show = await findAnikotoShow(media, ctx.anizip);
   const targetEp = show.episodes.find((episode) => episode.number === Number(epNum) && episode[audio === "sub" ? "hasSub" : "hasDub"]);
 
-  if (!targetEp?.ids) {
+  if (!targetEp?.ids || (media.idMal && targetEp.malId && Number(media.idMal) !== targetEp.malId)) {
     return jsonResponse({ error: `Episode ${epNum} not found for show: ${show.title}` }, 404);
   }
 
@@ -802,6 +817,13 @@ async function handleWatch(anilistId, audio, epNum, ctx = {}) {
     saveDownloadsToDb(anilistId, fallbackMalId, show.title, epNum, audio, finalDownloads);
   }
 
+  const checks = new Map();
+  const valid = await Promise.all(streams.map(async s => {
+    if (s.type !== "hls") return true;
+    if (!checks.has(s.url)) checks.set(s.url, validatePlaylist(s.url, s.referer).then(() => true, () => false));
+    return checks.get(s.url);
+  }));
+  for (let i = streams.length - 1; i >= 0; i--) if (!valid[i]) streams.splice(i, 1);
   streams.sort((left, right) => streamRank(left) - streamRank(right));
   streams.forEach((stream, index) => {
     stream.priority = index === 0 ? 5 : 4;
@@ -809,9 +831,10 @@ async function handleWatch(anilistId, audio, epNum, ctx = {}) {
   });
 
   const topStream = streams.find((s) => s.type === "hls") || streams[0];
-  const topEmbed = streams.find((s) => s.type === "embed")?.url || topStream?.embedUrl || null;
+  const topEmbed = topStream?.embedUrl || streams.find((s) => s.type === "embed")?.url || null;
 
   const resultData = {
+    source: "anikoto-site",
     anilistId: parseInt(anilistId),
     malId: fallbackMalId,
     episode: epNum,
@@ -829,29 +852,11 @@ async function handleWatch(anilistId, audio, epNum, ctx = {}) {
     }
   };
 
-  // ⚡ Write-Through cache to database asynchronously
-  try {
-    if (dbAnime) {
-      if (!dbAnime.episodes_cache) dbAnime.episodes_cache = {};
-      dbAnime.episodes_cache[cachedEpKey] = {
-        embed_url: topEmbed,
-        stream_url: resultData.stream_url,
-        proxied_stream_url: resultData.proxied_stream_url,
-        servers: allServers,
-        streams: resultData.streams,
-        subtitles: resultData.subtitles,
-        headers: resultData.headers,
-        cached_at: Date.now()
-      };
-      fs.promises.writeFile(DB_PATH, JSON.stringify(ANIKOTO_DB), "utf8").catch(() => {});
-    }
-  } catch {}
-
   return jsonResponse(resultData);
 }
 
 export async function handleEmbedHtml(anilistId, audio = "sub", epNum = 1) {
-  const watchResp = await handleWatch(anilistId, audio, epNum);
+  const watchResp = await handleWatch(anilistId, audio, epNum, { allowEmbed: true });
   const data = await watchResp.json();
   const embed = data.embed_url || data.stream_url;
   if (!embed) {
@@ -898,19 +903,20 @@ export async function handleEmbedHtml(anilistId, audio = "sub", epNum = 1) {
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
-    headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+    headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" }
   });
 }
 
-async function handleStream(anilistId, audio, epNum) {
-  const watchResp = await handleWatch(anilistId, audio, epNum);
+async function handleStream(anilistId, audio, epNum, env, refresh) {
+  const watchResp = await handleWatch(anilistId, audio, epNum, { refresh });
+  if (!watchResp.ok) return watchResp;
   const data = await watchResp.json();
   const target = data.proxied_stream_url || data.stream_url;
   if (!target) return jsonResponse({ error: "Stream not found" }, 404);
   return new Response(null, {
     status: 302,
     headers: {
-      "Location": target,
+      "Location": await signProxyUrl(target, env?.PROXY_SECRET || process.env.PROXY_SECRET),
       "Access-Control-Allow-Origin": "*",
       "Cache-Control": "no-store"
     }
@@ -918,7 +924,7 @@ async function handleStream(anilistId, audio, epNum) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") {
@@ -933,7 +939,7 @@ export default {
     }
     try {
       let m = path.match(/^\/watch\/anikoto\/(\d+)\/(sub|dub)\/anikoto-(\d+)\/?$/);
-      if (m) return await handleWatch(m[1], m[2], parseInt(m[3]));
+      if (m) return await handleWatch(m[1], m[2], parseInt(m[3]), { refresh: url.searchParams.get("refresh") === "1" });
 
       m = path.match(/^\/download\/anikoto\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
       if (m) return await handleDownload(m[1], m[2], parseInt(m[3], 10));
@@ -948,7 +954,7 @@ export default {
       if (m) return await handleEmbedHtml(m[1], "sub", parseInt(m[2]));
 
       m = path.match(/^\/stream\/anikoto\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
-      if (m) return await handleStream(m[1], m[2], parseInt(m[3]));
+      if (m) return await handleStream(m[1], m[2], parseInt(m[3]), env, url.searchParams.get("refresh") === "1");
 
       m = path.match(/^\/episodes\/anikoto\/(\d+)\/?$/);
       if (m) {

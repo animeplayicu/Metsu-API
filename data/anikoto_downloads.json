@@ -66,6 +66,36 @@
         }
       }
     },
+    "16498": {
+      "anilist_id": 16498,
+      "mal_id": 16498,
+      "title": "Attack on Titan",
+      "episodes": {
+        "2": {
+          "cached_at": 1797185518444,
+          "sub": {
+            "downloads": [
+              {
+                "quality": "360p",
+                "url": "https://pahe.nekostream.site/DCDpW",
+                "server": "Kiwi (Animepahe)"
+              },
+              {
+                "quality": "720p",
+                "url": "https://pahe.nekostream.site/vaScV",
+                "server": "Kiwi (Animepahe)"
+              },
+              {
+                "quality": "1080p",
+                "url": "https://pahe.nekostream.site/rlbeB",
+                "server": "Kiwi (Animepahe)"
+              }
+            ],
+            "updated_at": 1797185518444
+          }
+        }
+      }
+    },
     "176314": {
       "anilist_id": 176314,
       "mal_id": 58518,
@@ -427,6 +457,7 @@
   },
   "by_mal": {
     "21": 21,
+    "16498": 16498,
     "58518": 176314,
     "59415": 179876,
     "61140": 187316,

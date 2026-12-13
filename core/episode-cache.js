@@ -41,6 +41,7 @@ function hasCurrentProviders(data) {
   return data &&
     Object.prototype.hasOwnProperty.call(data, "anizone") &&
     Object.prototype.hasOwnProperty.call(data, "animeonsen") &&
+    Object.prototype.hasOwnProperty.call(data, "aniyan") &&
     Object.prototype.hasOwnProperty.call(data, "anipm") &&
     !Object.prototype.hasOwnProperty.call(data, "piratexplay") &&
     !Object.prototype.hasOwnProperty.call(data, "anihq");
@@ -203,6 +204,9 @@ export async function getEpisodesResponse(anilistId, env) {
 }
 
 export async function getFilteredEpisodesResponse(anilistId, providers, includeMap) {
+  if (!includeMap && providers.size === 1 && providers.has("aniyan")) {
+    return { page: 1, type: "filtered", ...await buildFilteredEpisodesWithCache(anilistId, providers, null, null) };
+  }
   const [media, anizip] = await resolveShared(anilistId);
 
   const [providerResult, mappingResult] = await Promise.all([

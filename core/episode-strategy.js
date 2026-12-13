@@ -1,3 +1,4 @@
+import { getEpisodes as aniyanEpisodes } from "../providers/aniyan.js";
 import {
   getAsync, setAsync, isFresh, needsRefresh,
   episodeTTL,
@@ -80,6 +81,7 @@ async function safe(label, fn) {
 const PROVIDER_ALIASES = {
   mkissa: "mkissa",
   reanime:  "reanime",
+  aniyan: "aniyan",
   anikoto:  "anikoto",
   animegg:  "animegg",
   animenosub: "animenosub",
@@ -114,6 +116,7 @@ function providerFns(anilistId, status, ctx) {
   return {
     mkissa: () => withCache(`epv:mkissa:${anilistId}`, status, () => mkissaEpisodes(anilistId, ctx)),
     reanime:  () => withCache(`epv:reanime:${anilistId}`, status, () => reanimeEpisodes(anilistId, ctx)),
+    aniyan: () => aniyanEpisodes(anilistId, ctx),
     anikoto:  () => withCache(`epv:anikoto:${anilistId}`, status, () => anikotoEpisodes(anilistId, ctx)),
     animegg:  () => withCache(`epv:animegg:${anilistId}`, status, () => animeggEpisodes(anilistId, ctx)),
     animenosub: () => withCache(`epv:animenosub:${anilistId}`, status, () => animenosubEpisodes(anilistId, ctx)),
@@ -151,9 +154,10 @@ export async function buildEpisodesWithCache(anilistId, media, anizip) {
   const status = media?.status ?? "RELEASING";
   const ctx = { media, anizip, maxPages: undefined };
 
-  const [mkissa, reanime, anikoto, animegg, animenosub, anizone, senshi, kaa, animedunya, animeonsen, anipm] = await Promise.all([
+  const [mkissa, reanime, aniyan, anikoto, animegg, animenosub, anizone, senshi, kaa, animedunya, animeonsen, anipm] = await Promise.all([
     safe("mkissa",     () => withCache(`epv:mkissa:${anilistId}`,     status, () => mkissaEpisodes(anilistId, ctx))),
     safe("reanime",    () => withCache(`epv:reanime:${anilistId}`,    status, () => reanimeEpisodes(anilistId, ctx))),
+    safe("aniyan", () => aniyanEpisodes(anilistId, ctx)),
     safe("anikoto",    () => withCache(`epv:anikoto:${anilistId}`,    status, () => anikotoEpisodes(anilistId, ctx))),
     safe("animegg",    () => withCache(`epv:animegg:${anilistId}`,    status, () => animeggEpisodes(anilistId, ctx))),
     safe("animenosub", () => withCache(`epv:animenosub:${anilistId}`, status, () => animenosubEpisodes(anilistId, ctx))),
@@ -168,6 +172,7 @@ export async function buildEpisodesWithCache(anilistId, media, anizip) {
   return {
     mkissa:      mkissa.ok      ? mkissa.data      : { error: mkissa.error,      stack: mkissa.stack },
     reanime:     reanime.ok     ? reanime.data     : { error: reanime.error,     stack: reanime.stack },
+    aniyan: aniyan.ok ? aniyan.data : { error: aniyan.error },
     anikoto:     anikoto.ok     ? anikoto.data     : { error: anikoto.error,     stack: anikoto.stack },
     animegg:     animegg.ok     ? animegg.data     : { error: animegg.error,     stack: animegg.stack },
     animenosub:  animenosub.ok  ? animenosub.data  : { error: animenosub.error,  stack: animenosub.stack },
