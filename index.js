@@ -16,7 +16,6 @@ import anipmbetaHandler            from "./providers/anipmbeta.js";
 import anicloverHandler            from "./providers/aniclover.js";
 import gotakuHandler               from "./providers/gotaku.js";
 import strmcxHandler               from "./providers/strmcx.js";
-import zokoHandler                 from "./providers/zoko.js";
 import { getEpisodesResponse, getFilteredEpisodesResponse } from "./core/episode-cache.js";
 import { resolveProviders }         from "./core/episode-strategy.js";
 import { getAsync, setAsync, isFresh, mapTTL, WATCH_TTL, _CACHE_ENABLED } from "./core/smartcache.js";
@@ -244,9 +243,9 @@ async function handleApiFetch(request, env) {
     if (m) {
       const [, id, audio, ep] = m;
       return cachedWatch(
-        `watch:reanime:v2:${id}:${audio}:${ep}`,
+        `watch:reanime:v3:${id}:${audio}:${ep}`,
         () => reanimeHandler.fetch(rewriteRequest(request, `/watch/${id}/${audio}/${ep}`), env),
-        SIGNED_STREAM_WATCH_TTL
+        60_000
       );
     }
 
@@ -447,40 +446,6 @@ async function handleApiFetch(request, env) {
     m = path.match(/^\/episodes\/strmcx\/(\d+)\/?$/);
     if (m) {
       return strmcxHandler.fetch(request);
-    }
-
-    // Zoko (ZokoEmbed MAL-based, alias hianime) routes
-    m = path.match(/^\/watch\/(?:zoko|hianime)\/(\d+)\/(sub|dub)\/(?:zoko-|hianime-)?(\d+)\/?$/);
-    if (m) {
-      const [, id, audio, ep] = m;
-      return cachedWatch(
-        `watch:zoko:${id}:${audio}:${ep}`,
-        () => zokoHandler.fetch(request)
-      );
-    }
-
-    m = path.match(/^\/watch\/(?:zoko|hianime)\/(\d+)\/(?:zoko-|hianime-)?(\d+)\/?$/);
-    if (m) {
-      const [, id, ep] = m;
-      return cachedWatch(
-        `watch:zoko:${id}:sub:${ep}`,
-        () => zokoHandler.fetch(request)
-      );
-    }
-
-    m = path.match(/^\/stream\/(?:zoko|hianime)\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
-    if (m) {
-      return zokoHandler.fetch(request);
-    }
-
-    m = path.match(/^\/stream\/(?:zoko|hianime)\/(\d+)\/(\d+)\/?$/);
-    if (m) {
-      return zokoHandler.fetch(request);
-    }
-
-    m = path.match(/^\/episodes\/(?:zoko|hianime)\/(\d+)\/?$/);
-    if (m) {
-      return zokoHandler.fetch(request);
     }
 
     return new Response(JSON.stringify({ error: "Not found" }), {

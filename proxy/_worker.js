@@ -404,14 +404,6 @@ function detectDefaultHeaders(targetUrl) {
     };
   }
 
-  // Zoko / HiAnime (Dramahot / Drama1 CDN)
-  if (host.includes("dramahot.top") || host.includes("drama1.cfd") || host.includes("zokoanime")) {
-    return {
-      referer: "https://zokoanime.video/",
-      origin: "https://zokoanime.video",
-    };
-  }
-
   // AnimeGG / Vidcache CDN
   if (host.includes("animegg") || host.includes("vidcache.net")) {
     return {
@@ -770,7 +762,9 @@ async function handleRequest(request, env = {}, ctx = null) {
   }
 
   // Cloudflare Native Edge Cache: check normalized cache key (without exp/sig) AFTER auth
-  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const isFlixCatalog = (targetUrl.hostname === "flixcloud.cc" && targetUrl.pathname === "/videos/raw") ||
+    (["reanime.cz", "reanime.bz"].includes(targetUrl.hostname) && targetUrl.pathname.startsWith("/api/flix/"));
+  const cache = !isFlixCatalog && typeof caches !== "undefined" ? caches.default : null;
   let cacheKey = null;
   if (cache && request.method === "GET") {
     const cacheUrl = new URL(request.url);
@@ -998,6 +992,15 @@ async function handleRequest(request, env = {}, ctx = null) {
         }
       }
     } catch {}
+  }
+
+  if (isFlixCatalog) {
+    const headers = new Headers(corsHeaders);
+    headers.set("Content-Type", upstreamResponse.headers.get("content-type") || "application/json");
+    headers.set("Cache-Control", "no-store");
+    const retry = upstreamResponse.headers.get("retry-after");
+    if (retry) headers.set("Retry-After", retry);
+    return new Response(upstreamResponse.body, { status: upstreamResponse.status, headers });
   }
 
   // Never cache or wrap upstream 4xx/5xx error responses as 200 immutable segments
@@ -1502,7 +1505,6 @@ function servePlayerUI(proxyOrigin, initialUrl = "", initialKey = "", initialRef
         <div class="form-group">
           <label for="quickProvider">Provider</label>
           <select id="quickProvider">
-            <option value="zoko" selected>Zoko (HiAnime MAL-based 1080p)</option>
             <option value="reanime">Reanime (Flixcloud Encrypted)</option>
             <option value="anikoto">Anikoto (Megaplay / HiAnime)</option>
             <option value="animegg">Animegg (Direct MP4)</option>
@@ -1593,7 +1595,7 @@ function servePlayerUI(proxyOrigin, initialUrl = "", initialKey = "", initialRef
         if (!streamUrl) throw new Error("No stream URL found in API response");
 
         const key = data.key || data.playlist_key || data.streams?.[0]?.playlist_key || data.streams?.[0]?.key || "";
-        const referer = (provider === "zoko") ? "https://zokoanime.video/" : ((provider === "reanime") ? "https://flixcloud.cc/" : (provider === "animegg" ? "https://www.animegg.org/" : (data.streams?.[0]?.referer || data.headers?.Referer || "https://hianimes.re/")));
+        const referer = ((provider === "reanime") ? "https://flixcloud.cc/" : (provider === "animegg" ? "https://www.animegg.org/" : (data.streams?.[0]?.referer || data.headers?.Referer || "https://hianimes.re/")));
 
         document.getElementById("streamUrl").value = streamUrl;
         document.getElementById("key").value = key;

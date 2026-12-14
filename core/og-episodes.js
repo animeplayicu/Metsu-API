@@ -1,3 +1,4 @@
+import { getFlixCatalog } from "./flix-catalog.js";
 /**
  * Multi-Source Episode List Merger (AniList + AniZip + AniPM + ReAnime/TMDB)
  * - FINISHED: 30-day smartcache & Cloudflare CDN cache (2592000s)
@@ -327,7 +328,7 @@ async function fetchGotakuAudio(media, id) {
 /**
  * Check Sub / Dub availability for an anime or specific episode via AniPM + ReAnime + Gotaku.
  */
-export async function getAudioAvailability(anilistId, epNum = null) {
+export async function getAudioAvailability(anilistId, epNum = null, env) {
   const id = Number(anilistId);
   if (!Number.isFinite(id) || id <= 0) {
     return { anilistId, sub: false, dub: false, hasSub: false, hasDub: false, ttlSec: 60 };
@@ -343,7 +344,7 @@ export async function getAudioAvailability(anilistId, epNum = null) {
     fetchJsonSafe(`https://anipm.pk/api/anime/ani/${id}`, { Referer: "https://anipm.pk/" }, 4500),
   ];
   if (ep) {
-    tasks.push(fetchJsonSafe(`https://reanime.cz/api/flix/${id}/${ep}`, {}, 4500));
+    tasks.push(getFlixCatalog(id, ep, env, 4500));
   }
 
   const [mediaRes, anipmRes, flixRes] = await Promise.allSettled(tasks);

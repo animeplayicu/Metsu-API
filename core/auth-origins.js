@@ -13,7 +13,6 @@ const ALLOWED_DOMAINS = [
   // Internal streaming upstreams
   "flixcloud.cc",
   "reanime.to",
-  "anidream.to",
   "beta.cno.to",
   "cno.to",
   "ani.pm",

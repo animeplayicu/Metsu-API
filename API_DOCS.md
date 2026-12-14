@@ -129,8 +129,8 @@ POST /v2/api/anime/views/:id/:ep    (Increment +1, no-store)
 ```text
 GET /v2/api/anime/servers/:id/:ep
 ```
-- **`RELEASING` Order:** `ree` (default) ➔ `bee` ➔ `gg` ➔ `wave` ➔ `kite` ➔ `cloud`
-- **`FINISHED` Order:** `bee` (default) ➔ `kite` ➔ `gg` ➔ `ree` ➔ `wave` ➔ `cloud`
+- Releasing titles use `ree` (default), `sun`, `kite`, `pam`, `aniyan`, `cloud`.
+- Finished titles use `kite` (default), `ree`, `sun`, `pam`, `aniyan`, `cloud`.
 
 ### Unified Stream Resolver (`oppai` / `watch`)
 ```text
@@ -138,7 +138,7 @@ GET /v2/api/anime/oppai/:id/:ep?server=auto&source_type=sub
 GET /api/anime/:id/watch/:ep?server=auto&source_type=sub
 GET /api/watch?id=:id&ep=:ep&server=auto&source_type=sub
 ```
-- `server`: `auto` | `ree` | `bee` | `gg` (`animegg`) | `wave` | `kite` | `cloud`
+- Server options include `auto`, `ree`, `sun`, `kite`, `pam`, `aniyan`, `cloud` and `gg`.
 - `source_type`: `sub` | `dub`
 - Returns `{ headers, sources, subtitles, subs, skips, intro, outro, server }`.
 
@@ -170,10 +170,29 @@ GET /api/proxy/subtitle?url=...
 ## 6. Direct Provider Routes (Legacy / Internal)
 - `GET /map/:id` — ID mapping (`anilist`, `mal`, `kitsu`, `anidb`)
 - `GET /episodes/:id` & `/episodes/:providers/:id` — Per-provider episode mappings
-- `GET /watch/:provider/:id/:audio/:provider-:ep` — Raw provider watch JSON (`reanime`, `zoko`, `animegg`, `aniwaves`, `anipmbeta`, `gotaku`, etc.)
-- `GET /stream/:provider/:id/:audio/:ep` — Raw `.m3u8` playlist (`reanime`, `zoko`, `aniwaves`, `anipmbeta`)
+- `GET /watch/:provider/:id/:audio/:provider-:ep` — Raw provider watch JSON (`reanime`, `aniyan`, `animegg`, `aniwaves`, `anipmbeta`, `gotaku`, etc.)
+- `GET /stream/:provider/:id/:audio/:ep` — Raw `.m3u8` playlist (`reanime`, `aniyan`, `aniwaves`, `anipmbeta`)
 
 ---
+
+### ReAnime HLS
+
+- GET /watch/reanime/16498/sub/reanime-1 returns watch JSON. Use `proxied_stream_url` for playback.
+- GET /stream/reanime/16498/dub/1 returns the M3U8 playlist.
+- GET /oppai/16498/1?server=ree uses the same resolver for the frontend.
+
+The watch field `source` is `flixcloud` for a direct catalog match or `reanime` for the fallback.
+The resolver checks the playlist, AES-128 key when present, and the first media segment.
+The fallback checks available ReAnime servers concurrently. Only the first validated HLS source is returned.
+Watch results are cached for 60 seconds. Each catalog and playback stage has a 20-second budget.
+
+#### Catalog proxy
+
+Set `FLIX_CATALOG_PROXY` to the HTTPS URL of the deployed proxy Worker (for example, `https://relay.example.com/proxy`). Configure the same `PROXY_SECRET` on the Worker and API. Restart the API after updating the environment.
+
+The API sends a signed GET with a `url` query parameter for FlixCloud `/videos/raw` and ReAnime `/api/flix/`. A configured relay failure never triggers a direct retry. If `FLIX_CATALOG_PROXY` is empty, the API checks `CF_PROXY_RELAY`. Without either setting, it keeps the previous direct connection. The catalog proxy does not change the network path for player HTML, playback tokens or video segments.
+
+The API combines simultaneous lookups, caches successful nonempty metadata for five minutes per process and observes HTTP 429 backoff. Run `node --test scripts/flix-catalog.test.js` to test the signed Worker locally.
 
 ### Anikoto HLS
 

@@ -1,3 +1,4 @@
+import { getFlixCatalog } from "./flix-catalog.js";
 /**
  * Downloads Aggregator (Pahe via mapper.nekostream.site + ReAnime FlixCloud /d/)
  * Non-expiring download links with 30-day smartcache + Cloudflare CDN cache support.
@@ -118,15 +119,8 @@ async function fetchPaheDownloads(malId, epNum, requestedAudio) {
   };
 }
 
-async function fetchFlixCloudDownload(anilistId, epNum, requestedAudio) {
-  const targetUrl = `https://reanime.cz/api/flix/${encodeURIComponent(anilistId)}/${epNum}`;
-  let data = null;
-  try {
-    data = await fetchJsonSafe(targetUrl, 7000);
-  } catch {
-    data = await fetchJsonSafe(`https://anivexa-proxy.apiplay.workers.dev/?url=${encodeURIComponent(targetUrl)}`, 8000);
-  }
-
+async function fetchFlixCloudDownload(anilistId, epNum, requestedAudio, env) {
+  const data = await getFlixCatalog(anilistId, epNum, env);
   const servers = Array.isArray(data?.servers) ? data.servers : [];
   if (!servers.length) return null;
 
@@ -170,7 +164,7 @@ async function fetchFlixCloudDownload(anilistId, epNum, requestedAudio) {
  * @param {string|number} epNum
  * @param {string} audio - 'sub' | 'dub'
  */
-export async function getEpisodeDownloads(anilistId, epNum = 1, audio = "sub") {
+export async function getEpisodeDownloads(anilistId, epNum = 1, audio = "sub", env) {
   const track = String(audio || "sub").toLowerCase() === "dub" ? "dub" : "sub";
   const ep = Number(epNum) || 1;
   const cacheKey = `downloads:v7:${anilistId}:${track}:${ep}`;
@@ -185,7 +179,7 @@ export async function getEpisodeDownloads(anilistId, epNum = 1, audio = "sub") {
 
   const [paheRes, flixRes] = await Promise.allSettled([
     fetchPaheDownloads(malId, ep, track),
-    fetchFlixCloudDownload(anilistId, ep, track),
+    fetchFlixCloudDownload(anilistId, ep, track, env),
   ]);
 
   const downloads = [];

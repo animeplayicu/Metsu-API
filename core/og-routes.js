@@ -1,3 +1,4 @@
+import { getFlixCatalog } from "./flix-catalog.js";
 import aniyanHandler from "../providers/aniyan.js";
 /**
  * OG Animetsu Compatibility Routes for Metsu-API
@@ -24,7 +25,6 @@ import {
 } from "./og-catalog.js";
 import proxyHandler from "../proxy/_worker.js";
 import reanimeHandler from "../providers/reanime.js";
-import zokoHandler from "../providers/zoko.js";
 import animeggHandler from "../providers/animegg.js";
 import anipmbetaHandler from "../providers/anipmbeta.js";
 import strmcxHandler from "../providers/strmcx.js";
@@ -34,7 +34,6 @@ import { getAsync, setAsync, isFresh, WATCH_TTL } from "./smartcache.js";
 const SERVER_META = {
   aniyan: { id: "aniyan", name: "AniYan", tip: "Multi Quality" },
   ree:   { id: "ree",     name: "ree",   tip: "Soft Sub, Fast, Multi Quality" },
-  bee:   { id: "bee",     name: "bee",   tip: "Soft Sub, Multi Quality" },
   sun:   { id: "sun",     name: "sun",   tip: "Soft Sub, Multi Quality, Fast" },
   gg:    { id: "animegg", name: "gg",    tip: "Hard Sub, Multi Quality" },
   kite:  { id: "kite",    name: "kite",  tip: "Soft Sub, Fast, Multi Quality" },
@@ -42,14 +41,13 @@ const SERVER_META = {
   cloud: { id: "cloud",   name: "cloud", tip: "Embed Player, Soft Sub, DL" },
 };
 
-const ORDER_RELEASING = ["ree", "bee", "sun", "kite", "pam", "aniyan", "cloud"];
-const ORDER_FINISHED  = ["bee", "kite", "ree", "sun", "pam", "aniyan", "cloud"];
+const ORDER_RELEASING = ["ree", "sun", "kite", "pam", "aniyan", "cloud"];
+const ORDER_FINISHED  = ["kite", "ree", "sun", "pam", "aniyan", "cloud"];
 
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
   if (!s || s === "auto" || s === "default") return "auto";
   if (s === "ree" || s === "reanime") return "ree";
-  if (s === "bee" || s === "zoko" || s === "hianime") return "bee";
   if (s === "sun" || s === "strmcx") return "sun";
   if (s === "gg" || s === "animegg") return "gg";
   if (s === "kite" || s === "anipmbeta") return "kite";
@@ -128,16 +126,7 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   const effectiveOrigin = origin.includes("localhost") ? origin : "https://api.animetsu.site";
 
   if (key === "cloud") {
-    const flixUrl = `https://reanime.cz/api/flix/${encodeURIComponent(id)}/${ep}`;
-    let data = null;
-    try {
-      const r = await fetch(flixUrl, { signal: AbortSignal.timeout(7000) });
-      if (r.ok) data = await r.json();
-    } catch {}
-    if (!data?.servers?.length) {
-      const r2 = await fetch(`https://anivexa-proxy.apiplay.workers.dev/?url=${encodeURIComponent(flixUrl)}`, { signal: AbortSignal.timeout(8000) });
-      if (r2.ok) data = await r2.json();
-    }
+    const data = await getFlixCatalog(id, ep, env);
     const servers = Array.isArray(data?.servers) ? data.servers : [];
     const byAudio = servers.filter((s) => String(s.dataType || "").toLowerCase() === audio);
     const chosen = (byAudio.find((s) => s.serverName === "HD-1") || byAudio[0]) || (audio === "sub" ? servers[0] : null);
@@ -163,8 +152,6 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
     res = await aniyanHandler.fetch(buildInternalRequest(requestUrl, `/watch/aniyan/${id}/${audio}/aniyan-${ep}`), env);
   } else if (key === "ree") {
     res = await reanimeHandler.fetch(buildInternalRequest(requestUrl, `/watch/${id}/${audio}/${ep}`), env);
-  } else if (key === "bee") {
-    res = await zokoHandler.fetch(buildInternalRequest(requestUrl, `/watch/zoko/${id}/${audio}/zoko-${ep}`), env);
   } else if (key === "sun") {
     res = await strmcxHandler.fetch(buildInternalRequest(requestUrl, `/watch/strmcx/${id}/${audio}/strmcx-${ep}`), env);
   } else if (key === "gg") {
@@ -224,7 +211,6 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
 
   const refererMap = {
     ree: "https://reanime.cz/",
-    bee: "https://zokoanime.video/",
     sun: "https://strm.cx/",
     gg: "https://www.animegg.org/",
     kite: "https://anipm.to/",
@@ -385,7 +371,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     const id = resolveAnilistId(m[1]);
     const ep = m[2];
     if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
-    const data = await getAudioAvailability(id, ep || null);
+    const data = await getAudioAvailability(id, ep || null, env);
     const { ttlSec, ...body } = data;
     return jsonWithHeaders(body, 200, cdnCacheHeaders(ttlSec, 3600, 300));
   }
@@ -445,12 +431,16 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       order = [reqServer];
     }
 
-    const version = order.includes("ree") ? "v3" : "v2";
+    if (reqServer !== "auto" && !Object.hasOwn(SERVER_META, reqServer)) {
+      return jsonWithHeaders({ error: "Unknown server", sources: [] }, 404, { "Cache-Control": "no-store" });
+    }
+    const version = reqServer === "auto" ? "v5" : reqServer === "ree" ? "v4" : "v2";
     const cacheKey = `og:oppai:${version}:${id}:${ep}:${audio}:${reqServer}`;
     const cached = await getAsync(cacheKey);
     const isStalePam = reqServer === "pam" && !String(cached?.data?.sources?.[0]?.url || "").includes("m3u8");
     const isStaleRee = reqServer === "ree" && !String(cached?.data?.sources?.[0]?.url || "").includes("pref_audio=");
     if (cached && isFresh(cached) && !isStalePam && !isStaleRee) {
+      if (cached.data.server === "ree") return jsonWithHeaders(cached.data, 200, { "Cache-Control": "no-store" });
       return jsonWithHeaders(cached.data, 200, cdnCacheHeaders(600, 300, 300));
     }
 
@@ -459,8 +449,9 @@ export async function handleOgRoutes(request, env, rawPath, url) {
         const result = await resolveSingleProvider(key, id, ep, audio, request.url, env);
         if (result && result.sources?.length) {
           if (key === "aniyan") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
-          const ttl = key === "ree" ? 15 * 60_000 : WATCH_TTL;
+          const ttl = key === "ree" ? 60_000 : WATCH_TTL;
           await setAsync(cacheKey, result, ttl);
+          if (key === "ree") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
           return jsonWithHeaders(result, 200, cdnCacheHeaders(600, 300, 300));
         }
       } catch {}
@@ -485,7 +476,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     const audio = isWithAudio ? m[2].toLowerCase() : (url.searchParams.get("source_type") || url.searchParams.get("audio") || "sub").toLowerCase();
     const ep = isWithAudio ? m[3] : m[2];
 
-    const data = await getEpisodeDownloads(id, ep, audio);
+    const data = await getEpisodeDownloads(id, ep, audio, env);
     const hasLinks = Array.isArray(data.downloads) && data.downloads.length > 0;
     const cacheHeaders = hasLinks
       ? {
