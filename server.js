@@ -26,9 +26,9 @@ async function nodeToRequest(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  console.log(`→ ${req.method} ${req.url}`);
-
   const pathname = req.url.split("?")[0];
+  // Proxy queries can contain signed media URLs and playlist keys.
+  console.log(`→ ${req.method} ${pathname}`);
   if (pathname === "/sync/anikoto") {
     res.writeHead(200, {
       "Content-Type": "application/json",

@@ -574,6 +574,12 @@ async function handleCnoLibrary(request, reqUrl, env = {}, ctx = null) {
 /**
  * Main Request Handler
  */
+// Internal attribution only. Never expose diagnostics or signed URLs in response headers.
+const upstreamErrors = new WeakSet();
+export function isUpstreamError(response) {
+  return upstreamErrors.has(response);
+}
+
 async function handleRequest(request, env = {}, ctx = null) {
   const corsHeaders = getDynamicCorsHeaders(request);
   const proxySecret = getProxySecret(env);
@@ -855,6 +861,7 @@ async function handleRequest(request, env = {}, ctx = null) {
   let activeFetchUrl = fastPathTarget || targetUrl.href;
 
   let upstreamResponse;
+  let relayResponse;
   const wreq = await getWreqFetch();
 
   // If this CDN host recently blocked direct VPS IP, go directly via CF relay first
@@ -868,7 +875,7 @@ async function handleRequest(request, env = {}, ctx = null) {
       const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env);
       const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
       if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
-        upstreamResponse = relayRes;
+        upstreamResponse = relayResponse = relayRes;
       }
     } catch {}
   }
@@ -943,7 +950,7 @@ async function handleRequest(request, env = {}, ctx = null) {
   }
 
   // Cache resolved 302 redirect destination to bypass origin latency on subsequent requests
-  if (upstreamResponse && upstreamResponse.url && upstreamResponse.url !== targetUrl.href && upstreamResponse.status < 400) {
+  if (upstreamResponse && upstreamResponse !== relayResponse && upstreamResponse.url && upstreamResponse.url !== targetUrl.href && upstreamResponse.status < 400) {
     redirectCache.set(targetUrl.href, upstreamResponse.url);
     if (redirectCache.size > 2000) {
       redirectCache.delete(redirectCache.keys().next().value);
@@ -984,7 +991,7 @@ async function handleRequest(request, env = {}, ctx = null) {
       const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env);
       const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
       if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
-        upstreamResponse = relayRes;
+        upstreamResponse = relayResponse = relayRes;
         rawContentType = relayCt;
         relayCooldownCache.set(hostLow, Date.now() + 300_000);
         if (relayCooldownCache.size > 100) {
@@ -1006,7 +1013,7 @@ async function handleRequest(request, env = {}, ctx = null) {
   // Never cache or wrap upstream 4xx/5xx error responses as 200 immutable segments
   if (!upstreamResponse.ok && upstreamResponse.status !== 206) {
     const errBody = await upstreamResponse.arrayBuffer().catch(() => new ArrayBuffer(0));
-    return new Response(errBody, {
+    const failure = new Response(errBody, {
       status: upstreamResponse.status,
       statusText: upstreamResponse.statusText,
       headers: {
@@ -1015,10 +1022,13 @@ async function handleRequest(request, env = {}, ctx = null) {
         "Cache-Control": "no-store",
       },
     });
+    upstreamErrors.add(failure);
+    return failure;
   }
 
   // Final URL after any redirects
-  const finalBaseUrl = upstreamResponse.url || targetUrl.href;
+  // The relay endpoint is transport metadata, not the location of the media playlist.
+  const finalBaseUrl = upstreamResponse === relayResponse ? activeFetchUrl : (upstreamResponse.url || activeFetchUrl);
 
   // For MP4 files (e.g. Animegg / Vidcache): stream directly with Range & 206 Partial Content support
   const isMp4 =
