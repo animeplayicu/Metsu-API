@@ -11,6 +11,51 @@ const request = p => new Request(new URL(p, origin), { headers: { Origin: origin
 // Keep the entire test process offline, including optional HTTP clients.
 globalThis.caches = {};
 for (const audio of ["sub", "dub"]) {
+  test(audio + " fallback excludes the failed quality and preserves signed audio and video", async t => {
+    const root = "https://quality.example/" + audio + "/";
+    const master = [
+      "#EXTM3U",
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",DEFAULT=NO,URI="audio.m3u8"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,AUDIO="a"',
+      "high.m3u8",
+      '#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720,AUDIO="a"',
+      "low.m3u8?token=x%2By"
+    ].join("\n");
+    const files = new Map([
+      ["master.m3u8", master],
+      ["high.m3u8", "#EXTM3U\n#EXTINF:5,\nhigh.ts"],
+      ["low.m3u8?token=x%2By", "#EXTM3U\n#EXTINF:5,\nlow.ts"],
+      ["low.ts", new Uint8Array(376)]
+    ]);
+    const visited = [];
+    t.mock.method(globalThis, "fetch", async url => {
+      const name = String(url).slice(root.length);
+      visited.push(name);
+      return files.has(name) ? new Response(files.get(name)) : new Response(null, { status: 404 });
+    });
+    let selected, quality;
+    const link = await path(root + "master.m3u8") + "&pref_audio=" + audio;
+    const check = createStreamCheck(() => link, req => proxy.fetch(req, env), undefined, (i, label) => {
+      selected = i;
+      quality = label;
+    });
+    assert.equal(await check({ url: root }), true);
+    assert.equal(selected, 1);
+    assert.equal(quality, "720p");
+    assert.deepEqual(visited, ["master.m3u8", "high.m3u8", "high.ts", "low.m3u8?token=x%2By", "low.ts"]);
+    const response = await proxy.fetch(request(link + "&ree_variant=" + selected), env);
+    const body = await response.text();
+    assert.match(body, /1280x720/);
+    assert.doesNotMatch(body, /1920x1080|high\.m3u8/);
+    assert.match(body, /#EXT-X-MEDIA:TYPE=AUDIO.*audio\.m3u8.*sig=/);
+    const child = new URL(body.split("\n").at(-1));
+    assert.equal(child.searchParams.get("url"), root + "low.m3u8?token=x%2By");
+    assert.equal(child.searchParams.has("ree_variant"), false);
+    assert.equal((await proxy.fetch(request(child), env)).status, 200);
+    assert.equal((await proxy.fetch(request(link + "&ree_variant=99"), env)).status, 502);
+  });
+}
+for (const audio of ["sub", "dub"]) {
   test("signed " + audio + " playlists preserve relative paths and segment queries", async t => {
     const root = "https://media.example/" + audio + "/";
     const visited = [];

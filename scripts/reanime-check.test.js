@@ -2,6 +2,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createStreamCheck } from "../providers/reanime-check.js";
 
+test("no fallback is returned when every quality fails", async () => {
+  const path = file => "/proxy?url=https://missing.example/" + file;
+  const tried = [];
+  let selected = false;
+  const check = createStreamCheck(() => path("master"), async req => {
+    if (req.url.endsWith("/master")) {
+      return new Response("#EXTM3U\n" + ["high", "high", "low"].map(name =>
+        "#EXT-X-STREAM-INF:BANDWIDTH=2000\n" + path(name)).join("\n"));
+    }
+    tried.push(new URL(req.url).searchParams.get("url"));
+    return new Response(null, { status: 404 });
+  }, undefined, () => { selected = true; });
+  assert.equal(await check({ url: "master" }), false);
+  assert.deepEqual(tried, ["https://missing.example/high", "https://missing.example/low"]);
+  assert.equal(selected, false);
+});
+
 test("a child playlist with generic MIME is followed, not counted as video", async () => {
   for (const status of [200, 404]) {
     const seen = [];

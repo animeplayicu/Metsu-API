@@ -23,7 +23,9 @@ test("FlixCloud first, correct dub selection, no second catalog request", async 
 
 test("failed direct HLS uses ReAnime and returns first working server", async () => {
   const calls = [];
+  const attempts = [];
   const result = await selectHls("21", 1, "sub", async s => {
+    attempts.push(s.dataLink);
     if (s.serverName === "HD-1") throw Error("missing segment");
     return { url: "master.m3u8" };
   }, async url => {
@@ -32,6 +34,7 @@ test("failed direct HLS uses ReAnime and returns first working server", async ()
   });
   assert.equal(result.source, "reanime");
   assert.equal(result.server.serverName, "HD-2");
+  assert.deepEqual(attempts, [player + "1", player + "2"]);
   assert.equal(calls[1], "https://reanime.bz/api/flix/21/1");
 });
 

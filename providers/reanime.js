@@ -251,10 +251,14 @@ __name(handleEpisodes3, "handleEpisodes");
 async function resolveStream3(anilistId, audio, ep, env) {
   const secret = env?.PROXY_SECRET || globalThis.process?.env?.PROXY_SECRET;
   return selectHls(anilistId, ep, audio, async (server, signal) => {
+    let fallbackVariant, fallbackQuality;
     const check = createStreamCheck(stream => {
       const path = buildReanimeProxyUrl(stream.url, stream.key ?? stream.playlist_key, FLIX + "/", audio);
       return signProxyUrl(path, secret);
-    }, request => proxyHandler.fetch(request, env), signal);
+    }, request => proxyHandler.fetch(request, env), signal, (index, quality) => {
+      fallbackVariant = index;
+      fallbackQuality = quality;
+    });
     const fetchImpl = (url, options = {}) => fetch(url, {
       ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(7000)])
     });
@@ -264,16 +268,17 @@ async function resolveStream3(anilistId, audio, ep, env) {
       fetchImpl, apiBase: FLIX, headers: H, referer: BASE + "/"
     });
     if (signal.aborted || !await check(stream)) throw Error("Playlist or segment unavailable");
-    return stream;
+    return { ...stream, fallbackVariant, fallbackQuality };
   }, url => catalogResponse(url, env));
 }
 
-function buildReanimeProxyUrl(streamUrl, key = null, ref = "https://flixcloud.cc/", prefAudio = null) {
+function buildReanimeProxyUrl(streamUrl, key = null, ref = "https://flixcloud.cc/", prefAudio = null, fallbackVariant) {
   if (!streamUrl) return null;
   let p = `/proxy?url=${encodeURIComponent(streamUrl)}&ref=${encodeURIComponent(ref)}`;
   if (key) {
     p += `&key=${encodeURIComponent(key)}`;
   }
+  if (Number.isInteger(fallbackVariant)) p += `&ree_variant=${fallbackVariant}`;
   if (prefAudio === "sub" || prefAudio === "dub") {
     p += `&pref_audio=${prefAudio}`;
   }
@@ -293,10 +298,11 @@ async function handleWatch3(anilistId, audio, epNum, origin, env) {
   const { source, stream, server } = resolved;
   const series = cacheGet("np:match2:reanime:" + anilistId)?.data;
   const key = stream.key ?? stream.playlist_key ?? null;
-  const proxied = buildReanimeProxyUrl(stream.url, key, FLIX + "/", audio);
+  const proxied = buildReanimeProxyUrl(stream.url, key, FLIX + "/", audio, stream.fallbackVariant);
   const item = {
     server: server.serverName, audio, index: 0, url: stream.url, proxied_url: proxied,
     type: "hls", embed: server.dataLink, key, playlist_key: key,
+    ...(stream.fallbackQuality ? { quality: stream.fallbackQuality } : {}),
     subtitles: stream.subtitles ?? [], thumbnails_vtt: stream.thumbnails_vtt ?? null,
     video_title: stream.video_title ?? null, intro: stream.intro_chapter ?? null,
     outro: stream.outro_chapter ?? null, headers: { Referer: FLIX + "/", "User-Agent": UA5 }
@@ -325,7 +331,7 @@ async function handleStream3(anilistId, audio, epNum, request = null, env = {}) 
     return json3({ error: e.message }, e.status ?? 500);
   }
   const topKey = resolved.stream?.key ?? resolved.stream?.playlist_key ?? null;
-  const target = await signProxyUrl(buildReanimeProxyUrl(resolved.stream?.url, topKey, `${FLIX}/`, audio),
+  const target = await signProxyUrl(buildReanimeProxyUrl(resolved.stream?.url, topKey, `${FLIX}/`, audio, resolved.stream.fallbackVariant),
     env?.PROXY_SECRET || globalThis.process?.env?.PROXY_SECRET);
 
   const reqUrl = request ? new URL(request.url) : null;

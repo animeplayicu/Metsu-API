@@ -35,6 +35,7 @@ export async function selectHls(id, ep, audio, extract, request = fetch) {
     ["reanime", ["https://reanime.bz" + fallback, "https://reanime.cz" + fallback]]
   ];
   const failures = [];
+  const attempted = new Set();
   for (const [source, urls] of stages) {
     const controller = new AbortController();
     const { signal } = controller;
@@ -50,7 +51,8 @@ export async function selectHls(id, ep, audio, extract, request = fetch) {
             failures.push(source + " catalog HTTP " + res.status);
             continue;
           }
-          servers = candidates(source, await res.json(), id, ep, audio);
+          servers = candidates(source, await res.json(), id, ep, audio)
+            .filter(server => !attempted.has(server.dataLink));
           if (servers.length) break;
           failures.push(source + " no matching server");
         } catch {
@@ -60,6 +62,7 @@ export async function selectHls(id, ep, audio, extract, request = fetch) {
       if (!servers.length || signal.aborted) continue;
       const unique = [...new Map(servers.map(s => [s.dataLink, s])).values()];
       const attempts = unique.map(async server => {
+        attempted.add(server.dataLink);
         const stream = await extract(server, signal);
         if (!stream?.url) throw Error("No HLS URL");
         return { stream, server };

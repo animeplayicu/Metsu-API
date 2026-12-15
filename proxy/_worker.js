@@ -1,3 +1,5 @@
+import { masterVariants } from "./hls-variants.js";
+
 /**
  * Cloudflare Pages & Workers Universal M3U8 / HLS Stream Proxy
  * Specially optimized for Reanime (Flixcloud XOR decryption), Anikoto (MegaPlay/MegaCloud),
@@ -1095,12 +1097,20 @@ async function handleRequest(request, env = {}, ctx = null) {
     const decryptedText = decryptFlixManifest(rawText, keyParam);
 
     if (decryptedText.startsWith("#EXTM3U")) {
-      const rewritten = await rewriteM3U8(decryptedText, finalBaseUrl, proxyOrigin, context);
+      const variant = reqUrl.searchParams.get("ree_variant");
+      let playlist = decryptedText;
+      if (variant !== null) {
+        playlist = /^\d+$/.test(variant) && masterVariants(decryptedText).select(Number(variant));
+        if (!playlist) return new Response("HLS variant unavailable", {
+          status: 502, headers: { ...corsHeaders, "Cache-Control": "no-store" }
+        });
+      }
+      const rewritten = await rewriteM3U8(playlist, finalBaseUrl, proxyOrigin, context);
       const isMaster = targetUrl.pathname.endsWith("master.m3u8");
       // Flixcloud ?token= master manifests emit short-lived (120s) child playlist tokens;
       // never cache them at CDN/browser so players always receive fresh child playlist tokens,
       // while immutable segments and resolved inner playlists stay edge-cached.
-      const hasShortLivedChildren =
+      const hasShortLivedChildren = variant !== null ||
         isMaster &&
         targetUrl.hostname.toLowerCase().includes("flixcloud") &&
         targetUrl.searchParams.has("token") &&
