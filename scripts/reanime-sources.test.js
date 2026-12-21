@@ -11,6 +11,23 @@ const fallback = { success: true, servers: [1, 2].map(n => ({
   serverName: "HD-" + n, dataType: "sub", dataLink: player + n
 })) };
 
+test("tries distinct Czech catalog entries after all first catalog streams fail", async () => {
+  const seen = [];
+  const result = await selectHls(21, 1, "sub", async server => {
+    seen.push(server.dataLink);
+    if (server.dataLink !== player + "3") throw Error("unavailable");
+    return { url: "master.m3u8" };
+  }, async url => {
+    if (url.includes("/videos/raw")) return Response.json(raw);
+    if (url.includes("reanime.bz")) return Response.json(fallback);
+    return Response.json({ success: true, servers: [
+      ...fallback.servers, { dataType: "sub", dataLink: player + "3" }
+    ] });
+  });
+  assert.equal(result.stream.url, "master.m3u8");
+  assert.deepEqual(seen, [player + "1", player + "2", player + "3"]);
+});
+
 test("FlixCloud first, correct dub selection, no second catalog request", async () => {
   const calls = [];
   const result = await selectHls(21, 1, "dub", async s => {

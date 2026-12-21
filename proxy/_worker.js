@@ -208,7 +208,8 @@ const redirectCache = new Map();
 const relayCooldownCache = new Map();
 
 async function fetchViaCfRelay(targetHref, method, referer, userAgent, range, env) {
-  const relayBase = (env?.CF_PROXY_RELAY || "https://anivexa-proxy.apiplay.workers.dev/").trim();
+  const relayBase = (env?.CF_PROXY_RELAY || (typeof process !== "undefined" ? process.env?.CF_PROXY_RELAY : "") || "").trim();
+  if (!relayBase) return null;
   const relayUrl = new URL(relayBase);
   relayUrl.searchParams.set("url", targetHref);
   if (referer) relayUrl.searchParams.set("ref", referer);
@@ -875,9 +876,11 @@ async function handleRequest(request, env = {}, ctx = null) {
   ) {
     try {
       const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env);
-      const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
-      if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
-        upstreamResponse = relayResponse = relayRes;
+      if (relayRes) {
+        const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
+        if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
+          upstreamResponse = relayResponse = relayRes;
+        }
       }
     } catch {}
   }
@@ -991,13 +994,15 @@ async function handleRequest(request, env = {}, ctx = null) {
   ) {
     try {
       const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env);
-      const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
-      if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
-        upstreamResponse = relayResponse = relayRes;
-        rawContentType = relayCt;
-        relayCooldownCache.set(hostLow, Date.now() + 300_000);
-        if (relayCooldownCache.size > 100) {
-          relayCooldownCache.delete(relayCooldownCache.keys().next().value);
+      if (relayRes) {
+        const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
+        if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
+          upstreamResponse = relayResponse = relayRes;
+          rawContentType = relayCt;
+          relayCooldownCache.set(hostLow, Date.now() + 300_000);
+          if (relayCooldownCache.size > 100) {
+            relayCooldownCache.delete(relayCooldownCache.keys().next().value);
+          }
         }
       }
     } catch {}

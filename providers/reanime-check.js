@@ -5,7 +5,7 @@ const origin = "http://localhost:3000";
 const failures = new Map();
 
 // Keep a short cooldown per segment. A missing episode must not disable a whole CDN.
-export function createStreamCheck(buildPath, proxy, signal, onFallback) {
+export function createStreamCheck(buildPath, proxy, signal, onFallback, context = []) {
   const pending = new Map();
   async function probe(path, signal, depth = 0, expectPlaylist = true) {
     if (depth >= 3) return false;
@@ -21,7 +21,7 @@ export function createStreamCheck(buildPath, proxy, signal, onFallback) {
     if (!response.ok || /json|html/i.test(type)) {
       if (signal && !signal.aborted) {
         const source = isUpstreamError(response) ? "upstream" : response.ok ? "invalid-content" : "proxy";
-        console.warn("[reanime] proxy", target.host, "depth", depth, "HTTP", response.status, "source", source);
+        console.warn("[reanime] proxy", target.host, "depth", depth, "HTTP", response.status, "source", source, ...context);
       }
       await response.body?.cancel();
       if (depth && [403, 404, 410].includes(response.status)) {

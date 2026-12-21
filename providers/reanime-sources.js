@@ -31,39 +31,41 @@ export async function selectHls(id, ep, audio, extract, request = fetch) {
   raw.search = new URLSearchParams({ anilist_id: id, episode: ep });
   const fallback = "/api/flix/" + id + "/" + ep;
   const stages = [
-    ["flixcloud", [raw.href]],
-    ["reanime", ["https://reanime.bz" + fallback, "https://reanime.cz" + fallback]]
+    ["flixcloud", raw.href],
+    ["reanime", "https://reanime.bz" + fallback],
+    ["reanime", "https://reanime.cz" + fallback]
   ];
+  const deadlineAt = Date.now() + 40000;
   const failures = [];
   const attempted = new Set();
-  for (const [source, urls] of stages) {
+  for (const [source, url] of stages) {
     const controller = new AbortController();
     const { signal } = controller;
-    const timer = setTimeout(() => controller.abort(), 20000);
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 0) break;
+    const timer = setTimeout(() => controller.abort(), Math.min(20000, remaining));
     try {
       let servers = [];
-      for (const url of urls) {
-        try {
-          const res = await request(url, { headers: { Accept: "application/json" },
-            signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]) });
-          if (!res.ok) {
-            await res.body?.cancel();
-            failures.push(source + " catalog HTTP " + res.status);
-            continue;
-          }
-          servers = candidates(source, await res.json(), id, ep, audio)
-            .filter(server => !attempted.has(server.dataLink));
-          if (servers.length) break;
-          failures.push(source + " no matching server");
-        } catch {
-          failures.push(source + " catalog unavailable");
+      try {
+        const res = await request(url, { headers: { Accept: "application/json" },
+          signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]) });
+        if (!res.ok) {
+          await res.body?.cancel();
+          failures.push(source + " catalog HTTP " + res.status);
+          continue;
         }
+        const matches = candidates(source, await res.json(), id, ep, audio);
+        servers = matches.filter(server => !attempted.has(server.dataLink));
+        if (!matches.length) failures.push(source + " no matching server");
+        else if (!servers.length) failures.push(source + " all matching servers already tried");
+      } catch {
+        failures.push(source + " catalog unavailable");
       }
       if (!servers.length || signal.aborted) continue;
       const unique = [...new Map(servers.map(s => [s.dataLink, s])).values()];
       const attempts = unique.map(async server => {
         attempted.add(server.dataLink);
-        const stream = await extract(server, signal);
+        const stream = await extract(server, signal, new URL(url).hostname);
         if (!stream?.url) throw Error("No HLS URL");
         return { stream, server };
       });
@@ -75,6 +77,7 @@ export async function selectHls(id, ep, audio, extract, request = fetch) {
     } catch (err) {
       const stage = err instanceof AggregateError ? "no validated HLS" : "timeout";
       failures.push(source + " " + stage);
+      console.warn("[reanime] catalog", new URL(url).hostname, id, ep, audio, stage);
     } finally {
       clearTimeout(timer);
       controller.abort();

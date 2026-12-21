@@ -15,37 +15,6 @@ var ANIZIP2 = "https://api.ani.zip/mappings";
 var UA5 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 var H = { "User-Agent": UA5, Accept: "application/json, */*" };
 
-const ANIVEXA_RELAY = "https://anivexa-proxy.apiplay.workers.dev/";
-
-async function fetchWithRelayFallback(url, options = {}) {
-  const signal = options.signal || AbortSignal.timeout(7000);
-  const headers = options.headers || H;
-  let lastErr = null;
-  try {
-    const res = await fetch(url, { ...options, headers, signal });
-    if (res.ok || res.status === 404) return res;
-    lastErr = new Error(`HTTP ${res.status} (${url})`);
-  } catch (err) {
-    lastErr = err;
-  }
-  try {
-    const relayUrl = new URL(ANIVEXA_RELAY);
-    relayUrl.searchParams.set("url", url);
-    if (headers?.Referer || headers?.referer) {
-      relayUrl.searchParams.set("ref", headers.Referer || headers.referer);
-    }
-    const relayRes = await fetch(relayUrl.toString(), {
-      method: options.method || "GET",
-      headers: { "User-Agent": UA5, Accept: headers?.Accept || "*/*" },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (relayRes.ok || relayRes.status < 500) return relayRes;
-  } catch (relayErr) {
-    lastErr = relayErr;
-  }
-  throw lastErr || new Error(`Fetch failed for ${url}`);
-}
-
 async function reanimeFetch(path, options = {}) {
   let lastErr = null;
   for (const domain of REANIME_DOMAINS) {
@@ -57,13 +26,6 @@ async function reanimeFetch(path, options = {}) {
       });
       if (res.ok || res.status < 500) return res;
       lastErr = new Error(`Reanime HTTP ${res.status} (${domain})`);
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-  for (const domain of REANIME_DOMAINS) {
-    try {
-      return await fetchWithRelayFallback(`${domain}${path}`, options);
     } catch (err) {
       lastErr = err;
     }
@@ -250,7 +212,9 @@ async function handleEpisodes3(anilistId, url) {
 __name(handleEpisodes3, "handleEpisodes");
 async function resolveStream3(anilistId, audio, ep, env) {
   const secret = env?.PROXY_SECRET || globalThis.process?.env?.PROXY_SECRET;
-  return selectHls(anilistId, ep, audio, async (server, signal) => {
+  return selectHls(anilistId, ep, audio, async (server, signal, catalogHost) => {
+    const variant = new URL(server.dataLink).searchParams.get("v");
+    const context = [catalogHost, anilistId, ep, audio, /^\d{1,3}$/.test(variant) ? "HD-" + variant : "default"];
     let fallbackVariant, fallbackQuality;
     const check = createStreamCheck(stream => {
       const path = buildReanimeProxyUrl(stream.url, stream.key ?? stream.playlist_key, FLIX + "/", audio);
@@ -258,17 +222,30 @@ async function resolveStream3(anilistId, audio, ep, env) {
     }, request => proxyHandler.fetch(request, env), signal, (index, quality) => {
       fallbackVariant = index;
       fallbackQuality = quality;
-    });
+    }, context);
     const fetchImpl = (url, options = {}) => fetch(url, {
       ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(7000)])
     });
-    const embed = await fetchImpl(server.dataLink, { headers: { ...H, Referer: BASE + "/" } });
-    if (!embed.ok) throw Error("FlixCloud HTTP " + embed.status);
-    const stream = await extractFlixcloud(await embed.text(), {
-      fetchImpl, apiBase: FLIX, headers: H, referer: BASE + "/"
-    });
-    if (signal.aborted || !await check(stream)) throw Error("Playlist or segment unavailable");
-    return { ...stream, fallbackVariant, fallbackQuality };
+    let stage = "embed";
+    try {
+      const embed = await fetchImpl(server.dataLink, { headers: { ...H, Referer: BASE + "/" } });
+      if (!embed.ok) {
+        stage = "embed HTTP " + embed.status;
+        await embed.body?.cancel();
+        throw Error(stage);
+      }
+      const html = await embed.text();
+      stage = "extraction";
+      const stream = await extractFlixcloud(html, {
+        fetchImpl, apiBase: FLIX, headers: H, referer: BASE + "/"
+      });
+      stage = "playlist or segment validation";
+      if (signal.aborted || !await check(stream)) throw Error("Playlist or segment unavailable");
+      return { ...stream, fallbackVariant, fallbackQuality };
+    } catch (error) {
+      if (!signal.aborted) console.warn("[reanime] failed", ...context, stage);
+      throw error;
+    }
   }, url => catalogResponse(url, env));
 }
 
