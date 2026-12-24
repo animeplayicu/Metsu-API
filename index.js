@@ -7,13 +7,12 @@ import anikotoHandler              from "./providers/anikoto.js";
 import animeggHandler              from "./providers/animegg.js";
 import animenosubHandler           from "./providers/animenosub.js";
 import anizoneHandler              from "./providers/anizone.js";
-import senshiHandler               from "./providers/senshi.js";
 import kaaHandler                  from "./providers/kickassanime.js";
 import animedunyaHandler           from "./providers/animedunya.js";
 import animeonsenHandler           from "./providers/animeonsen.js";
 import anipmHandler                from "./providers/anipm.js";
 import anipmbetaHandler            from "./providers/anipmbeta.js";
-import anicloverHandler            from "./providers/aniclover.js";
+import flicxHandler                from "./providers/flicx.js";
 import gotakuHandler               from "./providers/gotaku.js";
 import strmcxHandler               from "./providers/strmcx.js";
 import { getEpisodesResponse, getFilteredEpisodesResponse } from "./core/episode-cache.js";
@@ -312,16 +311,6 @@ async function handleApiFetch(request, env) {
       );
     }
 
-    m = path.match(/^\/watch\/senshi\/(\d+)\/(sub|dub)\/senshi-(\d+)\/?$/);
-    if (m) {
-      const [, id, audio, ep] = m;
-      return cachedWatch(
-        `watch:senshi:${id}:${audio}:${ep}`,
-        () => senshiHandler.fetch(request),
-        SIGNED_STREAM_WATCH_TTL
-      );
-    }
-
     m = path.match(/^\/watch\/kaa\/(\d+)\/(sub|dub)\/kaa-(\d+)\/?$/);
     if (m) {
       const [, id, audio, ep] = m;
@@ -378,23 +367,19 @@ async function handleApiFetch(request, env) {
       return anipmbetaHandler.fetch(request, env);
     }
 
-    m = path.match(/^\/watch\/aniclover\/(\d+)\/(sub|dub|multi)\/(?:aniclover-)?(\d+)\/?$/);
+    m = path.match(/^\/watch\/flicx\/(\d+)\/(sub|dub)\/(?:flicx-)?(\d+)\/?$/);
     if (m) {
       const [, id, audio, ep] = m;
       return cachedWatch(
-        `watch:aniclover:${id}:${audio}:${ep}`,
-        () => anicloverHandler.fetch(request)
+        `watch:flicx:${id}:${audio}:${ep}`,
+        () => flicxHandler.fetch(request),
+        SIGNED_STREAM_WATCH_TTL
       );
     }
 
-    m = path.match(/^\/stream\/aniclover\/(\d+)\/(sub|dub|multi)\/(\d+)\/?$/);
+    m = path.match(/^\/stream\/flicx\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
     if (m) {
-      return anicloverHandler.fetch(request);
-    }
-
-    m = path.match(/^\/episodes\/aniclover\/(\d+)\/?$/);
-    if (m) {
-      return anicloverHandler.fetch(request);
+      return flicxHandler.fetch(request);
     }
 
     m = path.match(/^\/watch\/gotaku\/([a-zA-Z0-9_-]+)\/(sub|dub)\/(?:gotaku-)?(\d+)\/?$/);

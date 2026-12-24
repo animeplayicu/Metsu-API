@@ -328,6 +328,14 @@ function detectDefaultHeaders(targetUrl) {
     };
   }
 
+  // Fli.cx / s.fli.cx
+  if (host === "fli.cx" || host.endsWith(".fli.cx")) {
+    return {
+      referer: "https://fli.cx/",
+      origin: "https://fli.cx",
+    };
+  }
+
   // AniClover / Zanora
   if (host.includes("zanora") || host.includes("aniclover")) {
     return {

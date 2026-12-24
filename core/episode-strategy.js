@@ -9,13 +9,11 @@ import { getEpisodes as anikotoEpisodes } from "../providers/anikoto.js";
 import { getEpisodes as animeggEpisodes } from "../providers/animegg.js";
 import { getEpisodes as animenosubEpisodes } from "../providers/animenosub.js";
 import { getEpisodes as anizoneEpisodes } from "../providers/anizone.js";
-import { getEpisodes as senshiEpisodes } from "../providers/senshi.js";
 import { getEpisodes as kaaEpisodes    } from "../providers/kickassanime.js";
 import { getEpisodes as animedunyaEpisodes } from "../providers/animedunya.js";
 import { getEpisodes as animeonsenEpisodes } from "../providers/animeonsen.js";
 import { getEpisodes as anipmEpisodes }      from "../providers/anipm.js";
 import { getEpisodes as anipmbetaEpisodes }  from "../providers/anipmbeta.js";
-import { getEpisodes as anicloverEpisodes }  from "../providers/aniclover.js";
 import { getEpisodes as gotakuEpisodes }     from "../providers/gotaku.js";
 import { getEpisodes as strmcxEpisodes }     from "../providers/strmcx.js";
 const inflight  = new Map();
@@ -85,14 +83,12 @@ const PROVIDER_ALIASES = {
   animegg:  "animegg",
   animenosub: "animenosub",
   anizone: "anizone",
-  senshi: "senshi",
   kaa:    "kaa",
   animedunya: "animedunya",
   animeonsen: "animeonsen",
   anipm: "anipm",
   ani:   "anipm",
   anipmbeta: "anipmbeta",
-  aniclover: "aniclover",
   gotaku: "gotaku",
   strmcx: "strmcx",
 };
@@ -117,13 +113,11 @@ function providerFns(anilistId, status, ctx) {
     animegg:  () => withCache(`epv:animegg:${anilistId}`, status, () => animeggEpisodes(anilistId, ctx)),
     animenosub: () => withCache(`epv:animenosub:${anilistId}`, status, () => animenosubEpisodes(anilistId, ctx)),
     anizone: () => withCache(`epv:anizone:${anilistId}`, status, () => anizoneEpisodes(anilistId, ctx)),
-    senshi: () => withCache(`epv:senshi:${anilistId}`,  status, () => senshiEpisodes(anilistId, ctx)),
     kaa:    () => withCache(`epv:kaa:${anilistId}`,     status, () => kaaEpisodes(anilistId, ctx)),
     animedunya: () => withCache(`epv:animedunya:${anilistId}`, status, () => animedunyaEpisodes(anilistId, ctx)),
     animeonsen: () => withCache(`epv:animeonsen:${anilistId}`, status, () => animeonsenEpisodes(anilistId, ctx)),
     anipm:      () => withCache(`epv:anipm:${anilistId}`,      status, () => anipmEpisodes(anilistId, ctx)),
     anipmbeta:  () => withCache(`epv:anipmbeta:${anilistId}`,  status, () => anipmbetaEpisodes(anilistId, ctx)),
-    aniclover:  () => withCache(`epv:aniclover:${anilistId}`,  status, () => anicloverEpisodes(anilistId, ctx)),
     gotaku:     () => withCache(`epv:gotaku:${anilistId}`,     status, () => gotakuEpisodes(anilistId, ctx)),
     strmcx:     () => withCache(`epv:strmcx:${anilistId}`,     status, () => strmcxEpisodes(anilistId, ctx)),
   };
@@ -148,7 +142,7 @@ export async function buildEpisodesWithCache(anilistId, media, anizip) {
   const status = media?.status ?? "RELEASING";
   const ctx = { media, anizip, maxPages: undefined };
 
-  const [mkissa, reanime, aniyan, anikoto, animegg, animenosub, anizone, senshi, kaa, animedunya, animeonsen, anipm] = await Promise.all([
+  const [mkissa, reanime, aniyan, anikoto, animegg, animenosub, anizone, kaa, animedunya, animeonsen, anipm] = await Promise.all([
     safe("mkissa",     () => withCache(`epv:mkissa:${anilistId}`,     status, () => mkissaEpisodes(anilistId, ctx))),
     safe("reanime",    () => withCache(`epv:reanime:${anilistId}`,    status, () => reanimeEpisodes(anilistId, ctx))),
     safe("aniyan", () => aniyanEpisodes(anilistId, ctx)),
@@ -156,7 +150,6 @@ export async function buildEpisodesWithCache(anilistId, media, anizip) {
     safe("animegg",    () => withCache(`epv:animegg:${anilistId}`,    status, () => animeggEpisodes(anilistId, ctx))),
     safe("animenosub", () => withCache(`epv:animenosub:${anilistId}`, status, () => animenosubEpisodes(anilistId, ctx))),
     safe("anizone",    () => withCache(`epv:anizone:${anilistId}`,    status, () => anizoneEpisodes(anilistId, ctx))),
-    safe("senshi",     () => withCache(`epv:senshi:${anilistId}`,     status, () => senshiEpisodes(anilistId, ctx))),
     safe("kaa",        () => withCache(`epv:kaa:${anilistId}`,        status, () => kaaEpisodes(anilistId, ctx))),
     safe("animedunya", () => withCache(`epv:animedunya:${anilistId}`, status, () => animedunyaEpisodes(anilistId, ctx))),
     safe("animeonsen", () => withCache(`epv:animeonsen:${anilistId}`, status, () => animeonsenEpisodes(anilistId, ctx))),
@@ -171,7 +164,6 @@ export async function buildEpisodesWithCache(anilistId, media, anizip) {
     animegg:     animegg.ok     ? animegg.data     : { error: animegg.error,     stack: animegg.stack },
     animenosub:  animenosub.ok  ? animenosub.data  : { error: animenosub.error,  stack: animenosub.stack },
     anizone:     anizone.ok     ? anizone.data     : { error: anizone.error,     stack: anizone.stack },
-    senshi:      senshi.ok      ? senshi.data      : { error: senshi.error,      stack: senshi.stack },
     kaa:         kaa.ok         ? kaa.data         : { error: kaa.error,         stack: kaa.stack },
     animedunya:  animedunya.ok  ? animedunya.data  : { error: animedunya.error,  stack: animedunya.stack },
     animeonsen:  animeonsen.ok  ? animeonsen.data  : { error: animeonsen.error,  stack: animeonsen.stack },

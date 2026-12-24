@@ -24,15 +24,21 @@ import {
   getOgRandom,
 } from "./og-catalog.js";
 import proxyHandler from "../proxy/_worker.js";
+import anikotoHandler from "../providers/anikoto.js";
+import gotakuHandler from "../providers/gotaku.js";
 import reanimeHandler from "../providers/reanime.js";
 import animeggHandler from "../providers/animegg.js";
 import anipmbetaHandler from "../providers/anipmbeta.js";
+import flicxHandler from "../providers/flicx.js";
 import strmcxHandler from "../providers/strmcx.js";
 import anipmHandler from "../providers/anipm.js";
 import { getAsync, setAsync, isFresh, WATCH_TTL } from "./smartcache.js";
 
 const SERVER_META = {
   aniyan: { id: "aniyan", name: "AniYan", tip: "Multi Quality" },
+  meg:    { id: "meg",    name: "meg",    tip: "Multi Quality" },
+  dio:    { id: "dio",    name: "dio",    tip: "Hard Sub, Multi Quality" },
+  bee:    { id: "bee",    name: "bee",    tip: "Soft Sub, Multi Quality" },
   ree:   { id: "ree",     name: "ree",   tip: "Soft Sub, Fast, Multi Quality" },
   sun:   { id: "sun",     name: "sun",   tip: "Soft Sub, Multi Quality, Fast" },
   gg:    { id: "animegg", name: "gg",    tip: "Hard Sub, Multi Quality" },
@@ -41,12 +47,15 @@ const SERVER_META = {
   cloud: { id: "cloud",   name: "cloud", tip: "Embed Player, Soft Sub, DL" },
 };
 
-const ORDER_RELEASING = ["ree", "sun", "kite", "pam", "aniyan", "cloud"];
-const ORDER_FINISHED  = ["kite", "ree", "sun", "pam", "aniyan", "cloud"];
+const ORDER_RELEASING = ["ree", "dio", "bee", "pam", "sun", "meg", "kite", "cloud"];
+const ORDER_FINISHED  = ["bee", "dio", "sun", "pam", "ree", "meg", "kite", "cloud"];
 
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
   if (!s || s === "auto" || s === "default") return "auto";
+  if (s === "dio" || s === "gotaku") return "dio";
+  if (s === "meg" || s === "aniyan") return "meg";
+  if (s === "bee" || s === "anikoto") return "bee";
   if (s === "ree" || s === "reanime") return "ree";
   if (s === "sun" || s === "strmcx") return "sun";
   if (s === "gg" || s === "animegg") return "gg";
@@ -148,8 +157,12 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   }
 
   let res;
-  if (key === "aniyan") {
+  if (key === "meg" || key === "aniyan") {
     res = await aniyanHandler.fetch(buildInternalRequest(requestUrl, `/watch/aniyan/${id}/${audio}/aniyan-${ep}`), env);
+  } else if (key === "dio") {
+    res = await gotakuHandler.fetch(buildInternalRequest(requestUrl, `/watch/gotaku/${id}/${audio}/gotaku-${ep}`));
+  } else if (key === "bee") {
+    res = await anikotoHandler.fetch(buildInternalRequest(requestUrl, `/watch/anikoto/${id}/${audio}/anikoto-${ep}`), env);
   } else if (key === "ree") {
     res = await reanimeHandler.fetch(buildInternalRequest(requestUrl, `/watch/${id}/${audio}/${ep}`), env);
   } else if (key === "sun") {
@@ -157,7 +170,7 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   } else if (key === "gg") {
     res = await animeggHandler.fetch(buildInternalRequest(requestUrl, `/watch/animegg/${id}/${audio}/animegg-${ep}`), env);
   } else if (key === "kite") {
-    res = await anipmbetaHandler.fetch(buildInternalRequest(requestUrl, `/watch/anipmbeta/${id}/${audio}/anipmbeta-${ep}`), env);
+    res = await flicxHandler.fetch(buildInternalRequest(requestUrl, `/watch/flicx/${id}/${audio}/flicx-${ep}`));
   } else if (key === "pam") {
     res = await anipmHandler.fetch(buildInternalRequest(requestUrl, `/watch/anipm/${id}/${audio}/anipm-${ep}`), env);
   } else {
@@ -210,10 +223,12 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   if (!sources.length) return null;
 
   const refererMap = {
+    dio: "https://gotaku.to/",
+    bee: "https://megaplay.buzz/",
     ree: "https://reanime.cz/",
     sun: "https://strm.cx/",
     gg: "https://www.animegg.org/",
-    kite: "https://anipm.to/",
+    kite: "https://fli.cx/",
     pam: "https://embed.settlar.io/",
   };
   const subRef = data.referer || refererMap[key] || "https://animetsu.site/";
