@@ -1,4 +1,5 @@
 import { masterVariants } from "./hls-variants.js";
+import { decryptGotakuPlaylist, decryptGotakuSegmentPrefix } from "../core/gotaku-crypto.js";
 
 /**
  * Cloudflare Pages & Workers Universal M3U8 / HLS Stream Proxy
@@ -318,11 +319,12 @@ function detectDefaultHeaders(targetUrl) {
     };
   }
 
-  // CNO / Ani.pm beta
-  if (host.includes("cno.to")) {
+  // CNO / Ani.pm beta / Beamcube
+  if (host.includes("cno.to") || host.includes("beamcube")) {
     return {
       referer: "https://beta.cno.to/",
-      origin: "https://beta.cno.to",
+      origin: "",
+      extraHeaders: host.includes("cno.to") ? { "x-anitv-peek": "1" } : undefined,
     };
   }
 
@@ -396,22 +398,19 @@ function detectDefaultHeaders(targetUrl) {
     };
   }
 
-  // Cno.to (AniPM Beta)
-  if (host.includes("cno.to")) {
-    return {
-      referer: "https://beta.cno.to/",
-      origin: "https://beta.cno.to",
-      extraHeaders: {
-        "x-anitv-peek": "1",
-      },
-    };
-  }
-
   // AnimeGG / Vidcache CDN
   if (host.includes("animegg") || host.includes("vidcache.net")) {
     return {
       referer: "https://www.animegg.org/",
       origin: "https://www.animegg.org",
+    };
+  }
+
+  // Gotaku / GotakuPlay
+  if (host.includes("gotaku")) {
+    return {
+      referer: "https://gotakuplay.nl/",
+      origin: "https://gotakuplay.nl",
     };
   }
 
@@ -430,6 +429,9 @@ async function buildProxiedUrl(proxyOrigin, targetUrlStr, context) {
   if (context.referer) u.searchParams.set("ref", context.referer);
   if (context.origin) u.searchParams.set("origin", context.origin);
   if (context.key) u.searchParams.set("key", context.key);
+  if (context.gtKey) u.searchParams.set("gt_key", context.gtKey);
+  if (context.gtTok) u.searchParams.set("gt_tok", context.gtTok);
+  if (context.gtBytes) u.searchParams.set("gt_bytes", String(context.gtBytes));
   if (context.ua && context.ua !== DEFAULT_UA) u.searchParams.set("ua", context.ua);
   if (context.customHeaders) u.searchParams.set("headers", context.customHeaders);
 
@@ -805,12 +807,18 @@ async function handleRequest(request, env = {}, ctx = null) {
   const customHeadersParam = reqUrl.searchParams.get("headers");
   const prefAudioParam = (reqUrl.searchParams.get("pref_audio") || "").toLowerCase();
   const prefAudio = prefAudioParam === "sub" || prefAudioParam === "dub" ? prefAudioParam : "";
+  const gtKey = reqUrl.searchParams.get("gt_key") || "";
+  const gtTok = reqUrl.searchParams.get("gt_tok") || "";
+  const gtBytes = Number(reqUrl.searchParams.get("gt_bytes")) || 0;
 
   const context = {
     pathname: reqUrl.pathname,
     referer,
     origin,
     key: keyParam,
+    gtKey,
+    gtTok,
+    gtBytes,
     ua: userAgent,
     customHeaders: customHeadersParam,
     prefAudio,
@@ -851,7 +859,6 @@ async function handleRequest(request, env = {}, ctx = null) {
   const hostLow = targetUrl.hostname.toLowerCase();
   const isCfHost = hostLow.includes("settlar") ||
                    hostLow.includes("anipm") ||
-                   hostLow.includes("cno.to") ||
                    hostLow.includes("fernbucket") ||
                    hostLow.includes("lostdreamland");
   const isBlockedFlixCdn =
@@ -1083,8 +1090,12 @@ async function handleRequest(request, env = {}, ctx = null) {
     rawBytes[5] === 0x33 && // '3'
     rawBytes[6] === 0x55;   // 'U'
 
+  const isGotakuPlaylist = Boolean(gtKey && gtTok && targetUrl.pathname.startsWith("/p/"));
+  const isGotakuSegment = Boolean(gtKey && targetUrl.pathname.startsWith("/s/"));
+
   const isM3U8PlaylistUrl =
     isDirectExtM3U ||
+    isGotakuPlaylist ||
     targetUrl.pathname.endsWith(".m3u8") ||
     targetUrl.search.includes(".m3u8") ||
     targetUrl.href.includes(".m3u8") ||
@@ -1098,8 +1109,15 @@ async function handleRequest(request, env = {}, ctx = null) {
   if (isM3U8Url) {
     const rawText = new TextDecoder("utf-8").decode(rawBytes);
 
-    // Check if plain M3U8 or encrypted FlixCloud manifest
-    const decryptedText = decryptFlixManifest(rawText, keyParam);
+    // Check if plain M3U8, Gotaku AES-GCM playlist, or encrypted FlixCloud manifest
+    let decryptedText = rawText;
+    if (isGotakuPlaylist) {
+      try {
+        decryptedText = (await decryptGotakuPlaylist(gtKey, gtTok, rawBytes)).trim();
+      } catch {}
+    } else {
+      decryptedText = decryptFlixManifest(rawText, keyParam);
+    }
 
     if (decryptedText.startsWith("#EXTM3U")) {
       const variant = reqUrl.searchParams.get("ree_variant");
@@ -1123,7 +1141,7 @@ async function handleRequest(request, env = {}, ctx = null) {
 
       const cacheControl = hasShortLivedChildren
         ? "no-store, no-cache, must-revalidate"
-        : isMaster
+        : (isMaster || isGotakuPlaylist)
           ? "public, max-age=300, s-maxage=300"
           : "public, max-age=7200, s-maxage=7200";
       const cdnCacheControl = hasShortLivedChildren ? "no-store" : cacheControl;
@@ -1311,8 +1329,21 @@ async function handleRequest(request, env = {}, ctx = null) {
     });
   }
 
-  // For media segments (.ts, .m4s, disguised .png / .webp chunks, etc.)
-  const { data: segmentBytes, isTs } = unwrapFlixSegment(arrayBuf);
+  // For media segments (.ts, .m4s, disguised .png / .webp / Gotaku AES-CTR chunks, etc.)
+  let segmentBytes;
+  let isTs;
+  if (isGotakuSegment) {
+    if (rawContentType.includes("text/html")) {
+      return new Response(JSON.stringify({ error: "Upstream returned HTML instead of Gotaku segment" }), {
+        status: 502,
+        headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    }
+    segmentBytes = await decryptGotakuSegmentPrefix(gtKey, targetUrl.href, rawBytes, gtBytes || 8192);
+    isTs = segmentBytes.length > 0 && segmentBytes[0] === 0x47;
+  } else {
+    ({ data: segmentBytes, isTs } = unwrapFlixSegment(arrayBuf));
+  }
 
   const responseHeaders = new Headers(corsHeaders);
   if (isTs || (segmentBytes.length > 0 && segmentBytes[0] === 0x47)) {

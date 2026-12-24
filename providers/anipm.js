@@ -59,12 +59,12 @@ function identityMatches(candidate, media) {
   return Boolean((aid && expectedAid && aid === expectedAid) || (mal && expectedMal && mal === expectedMal));
 }
 
-function verifyBootstrap(data, media) {
+function verifyBootstrap(data, media, anilistId = null) {
   const core = data?.core ?? data?.anime ?? data?.data?.core;
   if (!core) throw new Error("Ani.pm bootstrap did not include anime metadata");
   const aid = Number(core.anilistId) || null;
   const mal = Number(core.malId) || null;
-  const expectedAid = Number(media?.id) || null;
+  const expectedAid = Number(media?.id ?? anilistId) || null;
   const expectedMal = Number(media?.idMal) || null;
   if (!(aid && expectedAid && aid === expectedAid) && !(mal && expectedMal && mal === expectedMal)) {
     throw new Error(`Ani.pm bootstrap identity mismatch for AniList ${expectedAid}`);
@@ -87,7 +87,7 @@ async function resolveSeries(anilistId, ctx = {}) {
   const key = `np:match2:anipm:${anilistId}`;
   const cached = get(key);
   if (isFresh(cached)) return cached.data;
-  const media = ctx.media ?? await getMedia(anilistId);
+  const media = ctx.media ?? await getMedia(anilistId).catch(() => null);
 
   // 1. Fast-Path: Direct Partner API lookup by AniList ID (1 API call)
   try {
@@ -104,7 +104,7 @@ async function resolveSeries(anilistId, ctx = {}) {
         title: partnerData.data?.title || media?.title?.english || media?.title?.romaji || "",
       };
       const data = await bootstrap(candidate, 1, "sub");
-      const core = verifyBootstrap(data, media);
+      const core = verifyBootstrap(data, media, anilistId);
       const episodes = Array.isArray(core.episodes) ? core.episodes : [];
       if (episodes.length) {
         const series = {
@@ -120,6 +120,7 @@ async function resolveSeries(anilistId, ctx = {}) {
   } catch {}
 
   // 2. Slow-Path Fallback: Search queries across titles
+  if (!media) throw new Error(`Ani.pm could not map AniList ${anilistId} without metadata`);
   const titles = titleVariants(media, ctx.anizip);
   if (!titles.length) throw new Error(`Ani.pm has no AniList titles for ${anilistId}`);
   const candidates = new Map();
@@ -198,7 +199,7 @@ function episodeList(anilistId, series, audio, ctx) {
 }
 
 export async function getEpisodes(anilistId, ctx = {}) {
-  const media = ctx.media ?? await getMedia(anilistId);
+  const media = ctx.media ?? await getMedia(anilistId).catch(() => null);
   const series = await resolveSeries(anilistId, { ...ctx, media });
   const sub = episodeList(anilistId, series, "sub", ctx);
   const dub = episodeList(anilistId, series, "dub", ctx);
@@ -260,10 +261,10 @@ async function getChannelUrl(series, episode, audio, channel) {
 }
 
 async function handleWatch(anilistId, audio, epNum, ctx = {}) {
-  const media = ctx.media ?? await getMedia(anilistId);
+  const media = ctx.media ?? await getMedia(anilistId).catch(() => null);
   const series = await resolveSeries(anilistId, { ...ctx, media });
   const initial = await bootstrap(series, epNum, audio);
-  const core = verifyBootstrap(initial, media);
+  const core = verifyBootstrap(initial, media, anilistId);
   const episodes = Array.isArray(core.episodes) ? core.episodes : series.episodes;
   const providerEpisode = episodes.find((item) => episodeNumber(item) === Number(epNum));
   const packageInfo = initial.anipmPackages?.episodes?.[String(epNum)] ?? initial.packages?.episodes?.[String(epNum)] ?? series.packages?.[String(epNum)];

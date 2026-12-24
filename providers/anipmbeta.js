@@ -158,7 +158,7 @@ function generateSlugCandidates(media) {
  * 2. On-demand local disk scan (transient, no RAM held)
  * 3. Cloudflare Edge CDN (6-hour edge cache)
  */
-async function resolveMediaFolder(anilistId, media) {
+async function resolveMediaFolder(anilistId, media = null) {
   const idNum = Number(anilistId);
 
   // 1. SmartCache disk file check (persisted tiny 100-byte JSON, 0 RAM)
@@ -182,7 +182,8 @@ async function resolveMediaFolder(anilistId, media) {
     return { folder: entry.folder, lib: entry };
   }
 
-  // 4. Fallback: Probing candidates with HEAD request
+  // 4. Fallback: Probing candidates with HEAD request (lazy AniList lookup only when needed)
+  media = media ?? await getMedia(idNum).catch(() => null);
   if (media) {
     const candidates = generateSlugCandidates(media);
     for (const slug of candidates) {
@@ -214,9 +215,8 @@ async function resolveMediaFolder(anilistId, media) {
 export async function handleWatch(anilistId, audio = "sub", epNum = 1) {
   const idNum = Number(anilistId);
   const episodeNumber = Number(epNum);
-  const media = await getMedia(idNum);
 
-  const { folder, lib } = await resolveMediaFolder(idNum, media);
+  const { folder, lib } = await resolveMediaFolder(idNum);
   if (!folder) return json({ error: `Could not resolve folder for AniList ID ${anilistId}` }, 404);
 
   const epStr = `E${String(episodeNumber).padStart(4, "0")}`;
@@ -277,9 +277,8 @@ export async function handleWatch(anilistId, audio = "sub", epNum = 1) {
 export async function handleStream(anilistId, audio, epNum, request = null, env = {}) {
   const idNum = Number(anilistId);
   const episodeNumber = Number(epNum);
-  const media = await getMedia(idNum);
 
-  const { folder } = await resolveMediaFolder(idNum, media);
+  const { folder } = await resolveMediaFolder(idNum);
   if (!folder) return json({ error: `Could not resolve folder for AniList ID ${anilistId}` }, 404);
 
   const epStr = `E${String(episodeNumber).padStart(4, "0")}`;
@@ -321,7 +320,7 @@ export async function getEpisodes(anilistId, ctx = {}) {
   const idNum = Number(anilistId);
 
   // 1. Check SmartCache disk or on-demand disk scan
-  const media = ctx.media ?? await getMedia(idNum);
+  const media = ctx.media ?? await getMedia(idNum).catch(() => null);
   const { lib } = await resolveMediaFolder(idNum, media);
 
   if (lib && Array.isArray(lib.eps) && lib.eps.length > 0) {

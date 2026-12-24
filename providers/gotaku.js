@@ -1,7 +1,13 @@
 import { getMedia } from "../core/anilist.js";
 import { getAsync, setAsync, isFresh, SHOW_IDENTITY_TTL } from "../core/smartcache.js";
+import {
+  unsealGotakuApi,
+  buildGotakuManifestPath,
+  openGotakuManifestResponse,
+} from "../core/gotaku-crypto.js";
 
 const BASE = "https://gotaku.to";
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 // Fast in-memory resolution cache
 const titleCache = new Map();
@@ -122,6 +128,85 @@ async function resolveGotakuTitle(idOrAnilist, fallbackTitle = null, anilistMedi
   return null;
 }
 
+async function fetchGotakuEpisodesList(gotakuId) {
+  const cacheKey = `gotaku:eps10:${gotakuId}`;
+  const cached = await getAsync(cacheKey);
+  if (cached && isFresh(cached) && Array.isArray(cached.data)) {
+    return cached.data;
+  }
+  const res = await fetch(`${BASE}/api/v1/titles/${encodeURIComponent(gotakuId)}/episodes?k=10`, {
+    headers: { "User-Agent": UA, Referer: `${BASE}/`, Accept: "*/*" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) return [];
+  const raw = new Uint8Array(await res.arrayBuffer());
+  const data = await unsealGotakuApi(raw).catch(() => null);
+  const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []);
+  if (list.length) {
+    await setAsync(cacheKey, list, 10 * 60_000).catch(() => {});
+  }
+  return list;
+}
+
+async function resolveGotakuHls(gotakuId, epNum, track) {
+  const eps = await fetchGotakuEpisodesList(gotakuId);
+  const epObj = eps.find((e) => Number(e.number) === epNum) || eps[epNum - 1];
+  if (!epObj?.id) return null;
+
+  const embApiRes = await fetch(
+    `${BASE}/api/v1/episodes/${encodeURIComponent(epObj.id)}/embed?type=${encodeURIComponent(track)}&k=10`,
+    {
+      headers: { "User-Agent": UA, Referer: `${BASE}/title/${gotakuId}`, Accept: "*/*" },
+      signal: AbortSignal.timeout(8000),
+    }
+  );
+  if (!embApiRes.ok) return null;
+  const embApiJson = await unsealGotakuApi(new Uint8Array(await embApiRes.arrayBuffer())).catch(() => null);
+  const playerEmbedUrl = embApiJson?.data?.url;
+  if (!playerEmbedUrl) return null;
+
+  const playerRes = await fetch(playerEmbedUrl, {
+    headers: { "User-Agent": UA, Referer: `${BASE}/` },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!playerRes.ok) return { playerEmbedUrl, downloadUrl: embApiJson?.data?.download_url || null, skip: embApiJson?.data?.skip || null };
+  const html = await playerRes.text();
+  const base = html.match(/data-manifest-base="([^"]+)"/)?.[1];
+  const stamp = html.match(/data-manifest-stamp="([^"]+)"/)?.[1];
+  if (!base || !stamp) return { playerEmbedUrl, downloadUrl: embApiJson?.data?.download_url || null, skip: embApiJson?.data?.skip || null };
+
+  const { nonce, path } = await buildGotakuManifestPath(stamp);
+  const manRes = await fetch(`${base}/${path}`, {
+    headers: { "User-Agent": UA, Referer: playerEmbedUrl },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!manRes.ok) return { playerEmbedUrl, downloadUrl: embApiJson?.data?.download_url || null, skip: embApiJson?.data?.skip || null };
+  const manJson = await openGotakuManifestResponse(nonce, await manRes.text()).catch(() => null);
+  if (!manJson?.source || !manJson?.keySeed || !manJson?.token) {
+    return { playerEmbedUrl, downloadUrl: embApiJson?.data?.download_url || null, skip: embApiJson?.data?.skip || null };
+  }
+
+  const segBytes = manJson.obf?.segmentBytes ?? 8192;
+  const proxiedUrl =
+    `/proxy?url=${encodeURIComponent(manJson.source)}` +
+    `&ref=${encodeURIComponent(playerEmbedUrl)}` +
+    `&gt_key=${encodeURIComponent(manJson.keySeed)}` +
+    `&gt_tok=${encodeURIComponent(manJson.token)}` +
+    `&gt_bytes=${segBytes}` +
+    `&ext=.m3u8`;
+
+  return {
+    playerEmbedUrl,
+    downloadUrl: embApiJson?.data?.download_url || null,
+    skip: embApiJson?.data?.skip || null,
+    source: manJson.source,
+    proxiedUrl,
+    captions: Array.isArray(manJson.captions) ? manJson.captions : [],
+    thumbnailsVtt: manJson.thumbnails || null,
+    expiresAt: manJson.expiresAt || null,
+  };
+}
+
 export async function handleWatch(id, audio = "sub", ep = 1) {
   const epNum = Math.max(1, parseInt(ep, 10) || 1);
   const track = audio === "dub" ? "dub" : "sub";
@@ -133,9 +218,31 @@ export async function handleWatch(id, audio = "sub", ep = 1) {
 
   const gotakuId = entry.gotaku_id;
   const embedUrl = `${BASE}/title/${gotakuId}?ep=${epNum}&track=${track}`;
+  const hls = await resolveGotakuHls(gotakuId, epNum, track).catch(() => null);
 
   const availableSub = entry.episodes?.sub ?? null;
   const availableDub = entry.episodes?.dub ?? null;
+  const streams = [];
+  if (hls?.proxiedUrl) {
+    streams.push({
+      name: "Gotaku HLS",
+      type: "hls",
+      url: hls.source,
+      proxied_url: hls.proxiedUrl,
+      quality: "auto",
+      track,
+    });
+  }
+  streams.push({
+    name: "Gotaku Player",
+    type: "embed",
+    url: hls?.playerEmbedUrl || embedUrl,
+    quality: "auto",
+    track,
+  });
+
+  const intro = Array.isArray(hls?.skip?.intro) ? { start: hls.skip.intro[0], end: hls.skip.intro[1] } : null;
+  const outro = Array.isArray(hls?.skip?.outro) ? { start: hls.skip.outro[0], end: hls.skip.outro[1] } : null;
 
   return json({
     provider: "gotaku",
@@ -144,16 +251,15 @@ export async function handleWatch(id, audio = "sub", ep = 1) {
     name: entry.name,
     episode: epNum,
     audio: track,
-    embed_url: embedUrl,
-    streams: [
-      {
-        name: "Gotaku Player",
-        type: "embed",
-        url: embedUrl,
-        quality: "auto",
-        track: track,
-      },
-    ],
+    embed_url: hls?.playerEmbedUrl || embedUrl,
+    stream_url: hls?.source || null,
+    proxied_stream_url: hls?.proxiedUrl || null,
+    download_url: hls?.downloadUrl || null,
+    intro,
+    outro,
+    subtitles: hls?.captions || [],
+    thumbnails_vtt: hls?.thumbnailsVtt || null,
+    streams,
     episodes: {
       sub: availableSub,
       dub: availableDub,

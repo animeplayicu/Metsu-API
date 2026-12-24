@@ -402,7 +402,8 @@ async function handleApiFetch(request, env) {
       const [, id, audio, ep] = m;
       return cachedWatch(
         `watch:gotaku:${id}:${audio}:${ep}`,
-        () => gotakuHandler.fetch(request)
+        () => gotakuHandler.fetch(request),
+        5 * 60_000
       );
     }
 
@@ -411,7 +412,8 @@ async function handleApiFetch(request, env) {
       const [, id, ep] = m;
       return cachedWatch(
         `watch:gotaku:${id}:sub:${ep}`,
-        () => gotakuHandler.fetch(request)
+        () => gotakuHandler.fetch(request),
+        5 * 60_000
       );
     }
 

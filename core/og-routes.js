@@ -399,13 +399,17 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     const id = resolveAnilistId(m[1]);
     if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const media = await getMedia(id).catch(() => null);
-    const isFinished = String(media?.status || "").toUpperCase() === "FINISHED";
+    const status = String(media?.status || "").toUpperCase();
+    const isFinished = status === "FINISHED" || status === "CANCELLED";
     const order = isFinished ? ORDER_FINISHED : ORDER_RELEASING;
     const servers = order.map((key, idx) => ({
       ...SERVER_META[key],
       default: idx === 0,
     }));
-    return jsonWithHeaders(servers, 200, cdnCacheHeaders(900, 300, 600));
+    const cacheHeaders = (media && media._statusConfirmed !== false)
+      ? cdnCacheHeaders(900, 300, 600)
+      : { "Cache-Control": "no-store" };
+    return jsonWithHeaders(servers, 200, cacheHeaders);
   }
 
   // 2. /api/anime/oppai/:id/:ep or /oppai/:id/:ep or /api/anime/:id/watch/:ep or /api/watch?id=...&ep=...
@@ -425,7 +429,8 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     let order;
     if (reqServer === "auto") {
       const media = await getMedia(id).catch(() => null);
-      const isFinished = String(media?.status || "").toUpperCase() === "FINISHED";
+      const status = String(media?.status || "").toUpperCase();
+      const isFinished = status === "FINISHED" || status === "CANCELLED";
       order = isFinished ? ORDER_FINISHED : ORDER_RELEASING;
     } else {
       order = [reqServer];
