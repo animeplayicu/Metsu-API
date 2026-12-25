@@ -212,9 +212,18 @@ export async function fetchViaCfRelay(targetHref, method, referer, userAgent, ra
   const relayBase = (env?.CF_PROXY_RELAY || (typeof process !== "undefined" ? process.env?.CF_PROXY_RELAY : "") || "").trim();
   if (!relayBase) return null;
   const relayUrl = new URL(relayBase);
+  if (relayUrl.pathname === "/") relayUrl.pathname = "/proxy";
   relayUrl.searchParams.set("url", targetHref);
   if (referer) relayUrl.searchParams.set("ref", referer);
-  const relayHeaders = { "User-Agent": userAgent, Accept: "*/*" };
+  relayUrl.searchParams.set("raw", "1");
+  const relayHeaders = {
+    "User-Agent": userAgent,
+    Accept: "*/*",
+    Origin: "https://animetsu.site",
+    Referer: "https://animetsu.site/",
+  };
+  const secret = getProxySecret(env);
+  if (secret) relayHeaders["x-proxy-secret"] = secret;
   if (range) relayHeaders.Range = range;
   return fetch(relayUrl.toString(), {
     method,
@@ -1058,6 +1067,22 @@ async function handleRequest(request, env = {}, ctx = null) {
     });
     upstreamErrors.add(failure);
     return failure;
+  }
+
+  // Raw passthrough mode when acting as a CF Edge relay for a VPS origin
+  if (reqUrl.searchParams.get("raw") === "1") {
+    const rawHeaders = new Headers(corsHeaders);
+    if (rawContentType) rawHeaders.set("Content-Type", upstreamResponse.headers.get("content-type"));
+    rawHeaders.set("Cache-Control", "no-store");
+    for (const h of ["content-length", "content-range", "accept-ranges"]) {
+      const val = upstreamResponse.headers.get(h);
+      if (val) rawHeaders.set(h, val);
+    }
+    return new Response(upstreamResponse.body, {
+      status: upstreamResponse.status,
+      statusText: upstreamResponse.statusText,
+      headers: rawHeaders,
+    });
   }
 
   // Final URL after any redirects
