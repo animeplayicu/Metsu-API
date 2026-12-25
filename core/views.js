@@ -1,3 +1,4 @@
+import { replaceJson } from "./atomic-json.js";
 /**
  * Persistent Episode Views Counter for Metsu-API (VPS SQLite + JSON fallback)
  * - Stores views in Metsu-API/data/views.db (node:sqlite)
@@ -69,15 +70,19 @@ function writeRow(animeId, epNum, count, migrated = 0) {
       INSERT INTO episode_views (anime_id, ep_num, count, migrated_from_hitscounter, updated_at)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(anime_id, ep_num) DO UPDATE SET
-        count = excluded.count,
+        count = episode_views.count + excluded.count,
+        migrated_from_hitscounter = 1,
         updated_at = excluded.updated_at
+      WHERE episode_views.migrated_from_hitscounter = -1
     `);
     stmt.run(String(animeId), Number(epNum), safeCount, migrated ? 1 : 0, Date.now());
     return safeCount;
   }
-  jsonCache[`${animeId}:${epNum}`] = safeCount;
+  const key = animeId + ":" + epNum;
+  jsonCache[key] = safeCount + (Number(jsonCache[key]) || 0);
+  delete jsonCache["pending:" + key];
   try {
-    fs.writeFileSync(JSON_PATH, JSON.stringify(jsonCache));
+    replaceJson(JSON_PATH, JSON.stringify(jsonCache));
   } catch {}
   return safeCount;
 }
@@ -86,7 +91,7 @@ function incrementRow(animeId, epNum) {
   if (db) {
     const stmt = db.prepare(`
       INSERT INTO episode_views (anime_id, ep_num, count, migrated_from_hitscounter, updated_at)
-      VALUES (?, ?, 1, 0, ?)
+      VALUES (?, ?, 1, -1, ?)
       ON CONFLICT(anime_id, ep_num) DO UPDATE SET
         count = episode_views.count + 1,
         updated_at = excluded.updated_at
@@ -97,9 +102,10 @@ function incrementRow(animeId, epNum) {
   }
   const key = `${animeId}:${epNum}`;
   const next = (Number(jsonCache[key]) || 0) + 1;
+  if (!(key in jsonCache)) jsonCache["pending:" + key] = true;
   jsonCache[key] = next;
   try {
-    fs.writeFileSync(JSON_PATH, JSON.stringify(jsonCache));
+    replaceJson(JSON_PATH, JSON.stringify(jsonCache));
   } catch {}
   return next;
 }
@@ -111,18 +117,26 @@ async function fetchLegacyHitsCounter(animeId, epNum) {
       `https://hitscounter.dev/api/hit?output=json&nocount=1&url=${encodeURIComponent(watchUrlSite)}`,
       { signal: AbortSignal.timeout(3000) }
     );
-    if (!res.ok) return 0;
+    if (!res.ok) return null;
     const data = await res.json();
-    return Math.max(0, Number(data?.total_hits) || 0);
+    const count = Number(data?.total_hits);
+    return data?.total_hits != null && data.total_hits !== "" && Number.isSafeInteger(count) && count >= 0 ? count : null;
   } catch {
-    return 0;
+    return null;
   }
 }
 
+let retryLegacyAt = 0;
 async function ensureMigrated(animeId, epNum) {
   await initStore();
   const existing = readRow(animeId, epNum);
-  if (existing !== null) return existing;
+  if (existing !== null) {
+    const pending = db
+      ? db.prepare("SELECT migrated_from_hitscounter AS flag FROM episode_views WHERE anime_id=? AND ep_num=?").get(String(animeId), epNum)?.flag === -1
+      : jsonCache["pending:" + animeId + ":" + epNum];
+    if (!pending) return existing;
+  }
+  if (Date.now() < retryLegacyAt) return existing;
 
   const key = `${animeId}:${epNum}`;
   if (inflightMigration.has(key)) {
@@ -131,6 +145,10 @@ async function ensureMigrated(animeId, epNum) {
 
   const p = (async () => {
     const legacyCount = await fetchLegacyHitsCounter(animeId, epNum);
+    if (legacyCount === null) {
+      retryLegacyAt = Date.now() + 30000;
+      return existing;
+    }
     writeRow(animeId, epNum, legacyCount, 1);
     return legacyCount;
   })();

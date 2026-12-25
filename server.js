@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { timingSafeEqual } from "node:crypto";
+import { once } from "node:events";
 import http from "node:http";
 import worker from "./index.js";
 import { validateRequestOrigin } from "./core/auth-origins.js";
@@ -30,15 +32,21 @@ const server = http.createServer(async (req, res) => {
   // Proxy queries can contain signed media URLs and playlist keys.
   console.log(`→ ${req.method} ${pathname}`);
   if (pathname === "/sync/anikoto") {
-    res.writeHead(200, {
-      "Content-Type": "application/json",
-      "Access-Control-Allow-Origin": "*",
-    });
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    const secret = process.env.ANIKOTO_SYNC_TOKEN;
+    const actual = Buffer.from(req.headers.authorization || "");
+    const expected = Buffer.from("Bearer " + secret);
+    if (!secret || req.method !== "POST" || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      res.statusCode = 403;
+      return res.end(JSON.stringify({ error: "Forbidden" }));
+    }
     try {
       const result = await runAutoSync(15);
-      return res.end(JSON.stringify(result, null, 2));
-    } catch (e) {
-      return res.end(JSON.stringify({ status: "error", message: e.message }));
+      return res.end(JSON.stringify(result));
+    } catch {
+      res.statusCode = 500;
+      return res.end(JSON.stringify({ error: "Sync failed" }));
     }
   }
 
@@ -67,9 +75,12 @@ const server = http.createServer(async (req, res) => {
     if (response.body) {
       try {
         for await (const chunk of response.body) {
-          res.write(chunk);
+          if (res.destroyed || res.writableEnded) break;
+          if (!res.write(chunk)) {
+            await once(res, "drain");
+          }
         }
-        res.end();
+        if (!res.destroyed && !res.writableEnded) res.end();
       } catch (streamErr) {
         if (!res.destroyed) res.destroy(streamErr);
       }

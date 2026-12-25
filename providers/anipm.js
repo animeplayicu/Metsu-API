@@ -62,7 +62,7 @@ function identityMatches(candidate, media) {
 function verifyBootstrap(data, media, anilistId = null) {
   const core = data?.core ?? data?.anime ?? data?.data?.core;
   if (!core) throw new Error("Ani.pm bootstrap did not include anime metadata");
-  const aid = Number(core.anilistId) || null;
+  const aid = Number(core.anilistId ?? (core.source === "anilist" ? core.id : null)) || null;
   const mal = Number(core.malId) || null;
   const expectedAid = Number(media?.id ?? anilistId) || null;
   const expectedMal = Number(media?.idMal) || null;
@@ -97,25 +97,36 @@ async function resolveSeries(anilistId, ctx = {}) {
     const match = seriesUrl?.match(/-(\d+)-[a-z0-9]+$/);
     const internalId = match ? match[1] : null;
 
+    const candidatesToTry = [];
     if (internalId) {
-      const candidate = {
+      candidatesToTry.push({
         id: String(internalId),
         source: "settlar",
         title: partnerData.data?.title || media?.title?.english || media?.title?.romaji || "",
-      };
-      const data = await bootstrap(candidate, 1, "sub");
-      const core = verifyBootstrap(data, media, anilistId);
-      const episodes = Array.isArray(core.episodes) ? core.episodes : [];
-      if (episodes.length) {
-        const series = {
-          ...candidate,
-          title: core.title || candidate.title,
-          episodes,
-          packages: data.anipmPackages?.episodes ?? data.packages?.episodes ?? {},
-        };
-        set(key, series, SHOW_IDENTITY_TTL);
-        return series;
-      }
+      });
+    }
+    candidatesToTry.push({
+      id: String(anilistId),
+      source: "anilist",
+      title: partnerData.data?.title || media?.title?.english || media?.title?.romaji || "",
+    });
+
+    for (const candidate of candidatesToTry) {
+      try {
+        const data = await bootstrap(candidate, 1, "sub");
+        const core = verifyBootstrap(data, media, anilistId);
+        const episodes = Array.isArray(core.episodes) ? core.episodes : [];
+        if (episodes.length) {
+          const series = {
+            ...candidate,
+            title: core.title || candidate.title,
+            episodes,
+            packages: data.anipmPackages?.episodes ?? data.packages?.episodes ?? {},
+          };
+          set(key, series, SHOW_IDENTITY_TTL);
+          return series;
+        }
+      } catch {}
     }
   } catch {}
 
@@ -140,7 +151,13 @@ async function resolveSeries(anilistId, ctx = {}) {
       for (const item of items) {
         if (item?.id && identityMatches(item, media)) {
           const source = item.source || item.provider;
-          if (source) candidates.set(`${source}:${item.id}`, { id: String(item.id), source: String(source), title: item.title || item.name || "" });
+          if (source) {
+            const rawId = String(item.id);
+            const normalizedId = source === "anilist" && Number(rawId) === 1000000 + Number(anilistId)
+              ? String(anilistId)
+              : rawId;
+            candidates.set(`${source}:${normalizedId}`, { id: normalizedId, source: String(source), title: item.title || item.name || "" });
+          }
         }
       }
     }

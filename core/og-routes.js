@@ -1,3 +1,4 @@
+import { recentTtl } from "./episode-sync.js";
 import { getFlixCatalog } from "./flix-catalog.js";
 import aniyanHandler from "../providers/aniyan.js";
 /**
@@ -25,7 +26,6 @@ import {
 } from "./og-catalog.js";
 import proxyHandler from "../proxy/_worker.js";
 import anikotoHandler from "../providers/anikoto.js";
-import gotakuHandler from "../providers/gotaku.js";
 import reanimeHandler from "../providers/reanime.js";
 import animeggHandler from "../providers/animegg.js";
 import anipmbetaHandler from "../providers/anipmbeta.js";
@@ -37,7 +37,6 @@ import { getAsync, setAsync, isFresh, WATCH_TTL } from "./smartcache.js";
 const SERVER_META = {
   aniyan: { id: "aniyan", name: "AniYan", tip: "Multi Quality" },
   meg:    { id: "meg",    name: "meg",    tip: "Multi Quality" },
-  dio:    { id: "dio",    name: "dio",    tip: "Hard Sub, Multi Quality" },
   bee:    { id: "bee",    name: "bee",    tip: "Soft Sub, Multi Quality" },
   ree:   { id: "ree",     name: "ree",   tip: "Soft Sub, Fast, Multi Quality" },
   sun:   { id: "sun",     name: "sun",   tip: "Soft Sub, Multi Quality, Fast" },
@@ -53,7 +52,6 @@ const ORDER_FINISHED  = ["bee", "sun", "pam", "ree", "meg", "kite", "cloud"];
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
   if (!s || s === "auto" || s === "default") return "auto";
-  if (s === "dio" || s === "gotaku") return "dio";
   if (s === "meg" || s === "aniyan") return "meg";
   if (s === "bee" || s === "anikoto") return "bee";
   if (s === "ree" || s === "reanime") return "ree";
@@ -159,8 +157,6 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   let res;
   if (key === "meg" || key === "aniyan") {
     res = await aniyanHandler.fetch(buildInternalRequest(requestUrl, `/watch/aniyan/${id}/${audio}/aniyan-${ep}`), env);
-  } else if (key === "dio") {
-    res = await gotakuHandler.fetch(buildInternalRequest(requestUrl, `/watch/gotaku/${id}/${audio}/gotaku-${ep}`));
   } else if (key === "bee") {
     res = await anikotoHandler.fetch(buildInternalRequest(requestUrl, `/watch/anikoto/${id}/${audio}/anikoto-${ep}`), env);
   } else if (key === "ree") {
@@ -223,7 +219,6 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   if (!sources.length) return null;
 
   const refererMap = {
-    dio: "https://gotaku.to/",
     bee: "https://megaplay.buzz/",
     ree: "https://reanime.cz/",
     sun: "https://strm.cx/",
@@ -259,8 +254,8 @@ function cdnCacheHeaders(edgeSec, browserSec = 300, swrSec = 600) {
   };
 }
 
-function jsonWithHeaders(data, status = 200, extraHeaders = {}) {
-  return new Response(JSON.stringify(data, null, 2), {
+function jsonWithHeaders(data, status = 200, extraHeaders = {}, indent = 2) {
+  return new Response(JSON.stringify(data, null, indent), {
     status,
     headers: {
       "Content-Type": "application/json",
@@ -310,8 +305,9 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     const page = url.searchParams.get("page") || 1;
     const perPage = url.searchParams.get("per_page") || url.searchParams.get("limit") || 12;
     const recent = await getOgRecent(page, perPage);
-    return jsonWithHeaders(recent, 200, recent.results?.length
-      ? cdnCacheHeaders(1800, 300, 3600)
+    const seconds = recentTtl();
+    return jsonWithHeaders(recent, 200, recent.results?.length && seconds
+      ? cdnCacheHeaders(seconds, 30, 0)
       : { "Cache-Control": "no-store" }
     );
   }
@@ -332,13 +328,15 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       country: url.searchParams.get("country") || "",
       source: url.searchParams.get("source") || "",
     });
-    return jsonWithHeaders(search, 200, cdnCacheHeaders(300, 180, 600));
+    if (!search) return jsonWithHeaders({ error: "Search temporarily unavailable" }, 503, { "Cache-Control": "no-store" });
+    const ttl = !search.results.length ? 60 : search._partial ? 300 : (url.searchParams.get("query") || url.searchParams.get("q")) ? 1800 : 300;
+    return jsonWithHeaders(search, 200, cdnCacheHeaders(ttl, 60, 0));
   }
 
   // 0f. Schedule & Random
   if (path === "/api/anime/schedule" || path === "/api/schedule" || path === "/schedule") {
     const schedule = await getOgSchedule(url.searchParams.get("date"));
-    return jsonWithHeaders(schedule, 200, cdnCacheHeaders(900, 300, 1800));
+    return jsonWithHeaders(schedule, 200, schedule.length ? cdnCacheHeaders(900, 60, 0) : { "Cache-Control": "no-store" });
   }
 
   if (path === "/api/anime/random" || path === "/api/random" || path === "/random") {
@@ -355,11 +353,8 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const { info, ttlSec } = await getOgAnimeInfo(id);
     if (!info) return jsonWithHeaders({ error: "Anime not found" }, 404, { "Cache-Control": "no-store" });
-    return jsonWithHeaders(info, 200, {
-      "Cache-Control": `public, max-age=${Math.min(ttlSec, 3600)}, s-maxage=${ttlSec}, stale-while-revalidate=300`,
-      "CDN-Cache-Control": `public, max-age=${ttlSec}`,
-      "Cloudflare-CDN-Cache-Control": `public, max-age=${ttlSec}`,
-    });
+    const finished = info.status === "FINISHED";
+    return jsonWithHeaders(info, 200, cdnCacheHeaders(Math.min(ttlSec, finished ? THIRTY_DAYS_SEC : (info.status === "CANCELLED" ? 86400 : 3600)), finished ? 3600 : 30, 0));
   }
 
   // 0h. /api/anime/eps/:id or /api/anime/:id/episodes
@@ -370,14 +365,11 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     const id = resolveAnilistId(m[1]);
     if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const { episodes, ttlSec } = await getOgEpisodes(id);
-    const cacheHeaders = episodes.length > 0
-      ? {
-          "Cache-Control": `public, max-age=${Math.min(ttlSec, 3600)}, s-maxage=${ttlSec}, stale-while-revalidate=300`,
-          "CDN-Cache-Control": `public, max-age=${ttlSec}`,
-          "Cloudflare-CDN-Cache-Control": `public, max-age=${ttlSec}`,
-        }
+    // Use the remaining Smart Cache lifetime so an edge fill cannot restart the countdown.
+    const cacheHeaders = episodes.length && ttlSec
+      ? cdnCacheHeaders(ttlSec, 30, 0)
       : { "Cache-Control": "no-store" };
-    return jsonWithHeaders(episodes, 200, cacheHeaders);
+    return jsonWithHeaders(episodes, 200, cacheHeaders, 0);
   }
 
   // 0h-2. Sub/Dub Availability: /api/anime/audio/:id(/:ep) or /api/anime/subdub/:id(/:ep)
@@ -388,7 +380,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
     const data = await getAudioAvailability(id, ep || null, env);
     const { ttlSec, ...body } = data;
-    return jsonWithHeaders(body, 200, cdnCacheHeaders(ttlSec, 3600, 300));
+    return jsonWithHeaders(body, 200, ttlSec ? cdnCacheHeaders(ttlSec, 30, 0) : { "Cache-Control": "no-store" });
   }
 
   // 0i. Episode Views: GET/POST /api/anime/views/:id/:ep
@@ -459,7 +451,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     const cached = await getAsync(cacheKey);
     const isStalePam = reqServer === "pam" && !String(cached?.data?.sources?.[0]?.url || "").includes("m3u8");
     const isStaleRee = reqServer === "ree" && !String(cached?.data?.sources?.[0]?.url || "").includes("pref_audio=");
-    if (cached && isFresh(cached) && !isStalePam && !isStaleRee) {
+    if (cached && isFresh(cached) && !isStalePam && !isStaleRee && reqServer !== "meg" && !["meg", "aniyan"].includes(cached.data.server)) {
       if (cached.data.server === "ree") return jsonWithHeaders(cached.data, 200, { "Cache-Control": "no-store" });
       return jsonWithHeaders(cached.data, 200, cdnCacheHeaders(600, 300, 300));
     }
@@ -468,7 +460,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       try {
         const result = await resolveSingleProvider(key, id, ep, audio, request.url, env);
         if (result && result.sources?.length) {
-          if (key === "aniyan") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
+          if (key === "meg" || key === "aniyan") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
           const ttl = key === "ree" ? 60_000 : WATCH_TTL;
           await setAsync(cacheKey, result, ttl);
           if (key === "ree") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });

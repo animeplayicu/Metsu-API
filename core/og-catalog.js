@@ -1,13 +1,18 @@
+import { combinedSearch } from "./combined-search.js";
+import { canSearchAniPM } from "./anipm-search.js";
+import { scheduledTimes } from "./animeschedule.js";
+import { readEpisodes, revision, saveCard, readCard, singleFlight } from "./episode-store.js";
+import { recentPage, moreRecent, partnerMedia, partner } from "./episode-sync.js";
 /**
  * OG Animetsu Catalog, Discovery & Metadata Engine for Metsu-API
- * - Infinite Recent: AniPM + ReAnime + Gotaku + Batch AniList GraphQL
+ * - Infinite Recent: AniPM + ReAnime + Batch AniList GraphQL
  * - Home & Rails: Single batched AniList GraphQL query (trending, seasonal, popular, top, upcoming)
- * - Info: Full AniList metadata + clean franchise seasons + TMDB/Gotaku backdrop enrichment
+ * - Info: Full AniList metadata + clean franchise seasons + banner fallback
  * - Search, Schedule, Random & Filter Enums
- * - Smart Caching: FINISHED = 30d, RELEASING = 1h (clamped to nextAiringEpisode), Recent = 30m
+ * - Smart Caching: FINISHED = 30d, RELEASING = 1h (clamped to nextAiringEpisode), Recent = 5m
  */
 import { getAsync, setAsync, isFresh } from "./smartcache.js";
-import { getOgEpisodes } from "./og-episodes.js";
+import { getAnimeViewsMap } from "./views.js";
 import { encodeOgId } from "./og-id.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -61,7 +66,9 @@ async function getAniListWebCreds() {
   return _alWebCreds;
 }
 
-async function queryAniList(query, variables = {}, timeoutMs = 6000) {
+let titleSearchRetryAt = 0;
+async function queryAniList(query, variables = {}, timeoutMs = 6000, useWebFallback = true) {
+  if (!useWebFallback && Date.now() < titleSearchRetryAt) throw new Error("AniList search cooldown");
   const payload = JSON.stringify({ query, variables });
   const res = await fetch(ANILIST_GQL, {
     method: "POST",
@@ -74,13 +81,16 @@ async function queryAniList(query, variables = {}, timeoutMs = 6000) {
     signal: AbortSignal.timeout(timeoutMs),
   }).catch(() => null);
 
+  if (!useWebFallback && res?.status === 429) {
+    titleSearchRetryAt = Date.now() + (Number(res.headers.get("retry-after")) || 60) * 1000;
+  }
   if (res?.ok) {
     const json = await res.json();
     if (!json.errors?.length || json.data) return json.data;
   }
 
   // Fallback on 429 / error: AniList Web GraphQL (anilist.co/graphql)
-  const creds = await getAniListWebCreds();
+  const creds = useWebFallback && await getAniListWebCreds();
   if (creds) {
     const webRes = await fetch("https://anilist.co/graphql", {
       method: "POST",
@@ -291,25 +301,14 @@ function extractCleanSeasons(rootMedia) {
   });
 }
 
-async function fetchGotakuBackdrop(title) {
-  if (!title) return null;
-  try {
-    const res = await fetchJsonSafe(`https://gotaku.to/api/v1/titles?q=${encodeURIComponent(title)}`, { Referer: "https://gotaku.to/" }, 3500);
-    const first = Array.isArray(res?.data) ? res.data[0] : null;
-    return first?.backdrop_url || null;
-  } catch {
-    return null;
-  }
-}
-
 export async function getOgAnimeInfo(anilistId) {
   const id = Number(anilistId);
   if (!Number.isFinite(id) || id <= 0) return { info: null, ttlSec: 60 };
 
-  const cacheKey = `og:info:v2:${id}`;
+  const cacheKey = `og:info:v4:${id}:${revision(id)}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) {
-    return { info: cached.data.info, ttlSec: cached.data.ttlSec || 300 };
+    return { info: cached.data.info, ttlSec: Math.max(0, Math.floor((cached.expiresAt - Date.now()) / 1000)) };
   }
 
   const q = `
@@ -346,16 +345,14 @@ export async function getOgAnimeInfo(anilistId) {
     }
   `;
 
-  const data = await queryAniList(q, { id }, 7000);
-  const m = data?.Media;
+  const data = await queryAniList(q, { id }, 7000).catch(() => null);
+  const m = data?.Media || await partnerMedia(id);
   if (!m) return { info: null, ttlSec: 60 };
 
   const base = normalizeCard(m);
+  if (data?.Media) saveCard(base);
   let banner = m.bannerImage || "";
-  if (!banner) {
-    const tmdbBackdrop = await fetchGotakuBackdrop(m.title?.english || m.title?.romaji);
-    if (tmdbBackdrop) banner = tmdbBackdrop;
-  }
+
   if (!banner) banner = base.img;
 
   const info = {
@@ -398,145 +395,73 @@ export async function getOgAnimeInfo(anilistId) {
     ttlSec = Math.max(60, Math.min(Number(m.nextAiringEpisode.timeUntilAiring), ONE_HOUR_SEC));
   }
 
+  if (!data?.Media) ttlSec = 60;
   await setAsync(cacheKey, { info, ttlSec }, ttlSec * 1000);
   return { info, ttlSec };
 }
 
 export async function getOgRecent(page = 1, perPage = 12) {
-  const p = Math.max(1, Number(page) || 1);
-  const limit = Math.min(30, Math.max(1, Number(perPage) || 12));
-  const cacheKey = `og:recent:v6:${p}:${limit}`;
-  const cached = await getAsync(cacheKey);
-  if (cached && isFresh(cached)) return cached.data;
 
-  // Fetch AniPM + Gotaku (+ ReAnime home on page 1) in parallel
-  const tasks = [
-    fetchJsonSafe(`https://anipm.pk/api/anime/latest-episodes?page=${p}&limit=${limit}`, { Referer: "https://anipm.pk/" }, 5000),
-    fetchJsonSafe(`https://gotaku.to/api/v1/titles?page=${p}&limit=${limit}`, { Referer: "https://gotaku.to/" }, 5000),
-  ];
-  if (p === 1) {
-    tasks.push(fetchJsonSafe("https://reanime.cz/api/v1/home", {}, 5000));
-  }
-
-  const [anipmRes, gotakuRes, reanimeRes] = await Promise.allSettled(tasks);
-  const merged = [];
-  const seen = new Set();
-
-  const pushEntry = (entry) => {
-    const aid = Number(entry?.anilistId);
-    const ep = Number(entry?.epNum);
-    if (!Number.isFinite(aid) || aid <= 0 || !Number.isFinite(ep) || ep < 1) return;
-    const key = `${aid}:${ep}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    merged.push(entry);
-  };
-
-  // 1. Page 1 boost: ReAnime latest_aired
-  if (reanimeRes?.status === "fulfilled" && Array.isArray(reanimeRes.value?.latest_aired)) {
-    for (const item of reanimeRes.value.latest_aired) {
-      pushEntry({
-        anilistId: item.anilist_id,
-        epNum: item.episode || item.latest_episode || 1,
-        epTitle: null,
-        airedAt: item.aired_at ? Date.parse(item.aired_at) : Date.now(),
-        fallbackCover: item.cover_image?.extra_large || item.cover_image?.large || "",
-        fallbackTitle: item.title?.english || item.title?.romaji || "",
-        sub: true,
-        dub: Boolean(item.dub),
-      });
-    }
-  }
-
-  // 2. Primary infinite feed: AniPM latest-episodes
-  if (anipmRes.status === "fulfilled" && Array.isArray(anipmRes.value?.items)) {
-    for (const item of anipmRes.value.items) {
-      pushEntry({
-        anilistId: item.anilistId,
-        epNum: item.epNumber,
-        epTitle: item.epTitle || null,
-        airedAt: item.aired ? Date.parse(item.aired) : Date.now(),
-        fallbackCover: item.poster ? (item.poster.startsWith("/") ? `https://anipm.pk${item.poster}` : item.poster) : "",
-        fallbackBanner: item.still ? (item.still.startsWith("/") ? `https://anipm.pk${item.still}` : item.still) : "",
-        fallbackTitle: item.title || "",
-        sub: item.sub !== false,
-        dub: Boolean(item.dub),
-      });
-    }
-  }
-
-  // 3. Extra uptime/freshness backup: Gotaku titles
-  if (gotakuRes.status === "fulfilled" && Array.isArray(gotakuRes.value?.data)) {
-    for (const item of gotakuRes.value.data) {
-      const epNum = item.episodes?.latest_sub || item.episodes?.latest_dub || 1;
-      pushEntry({
-        anilistId: item.anilist_id,
-        epNum,
-        epTitle: null,
-        airedAt: Date.now(),
-        fallbackCover: item.poster_url || "",
-        fallbackBanner: item.backdrop_url || item.banner_url || item.poster_url || "",
-        fallbackTitle: item.name || "",
-        sub: Boolean(item.episodes?.latest_sub),
-        dub: Boolean(item.episodes?.latest_dub),
-      });
-    }
-  }
-
-  // Single batch AniList GraphQL enrichment for crisp HD posters & metadata
-  const ids = [...new Set(merged.map((x) => Number(x.anilistId)))].slice(0, 50);
-  const aniMap = new Map();
+  const p = Number.isSafeInteger(Number(page)) ? Math.max(1, Number(page)) : 1;
+  const limit = Math.min(30, Math.max(1, Math.floor(Number(perPage)) || 12));
+  const feed = await recentPage(p * limit);
+  const sliced = feed.slice((p - 1) * limit, p * limit);
+  const aniMap = new Map(sliced.map(x => [x.anilistId, readCard(x.anilistId)]));
+  const missing = sliced.filter(x => !aniMap.get(x.anilistId) && ( !x.fallbackTitle || !x.fallbackCover || !x.status || !x.format || !x.year));
+  const ids = [...new Set(missing.map(x => Number(x.anilistId)))].slice(0, 50);
   if (ids.length) {
     try {
       const q = `query ($ids: [Int]) { Page(page: 1, perPage: 50) { media(id_in: $ids, type: ANIME) { ${CARD_FIELDS} } } }`;
-      const gData = await queryAniList(q, { ids }, 6000);
+      const gData = await singleFlight("cards:" + ids.join(","), () => queryAniList(q, { ids }, 1800));
       for (const m of gData?.Page?.media || []) {
-        aniMap.set(Number(m.id), normalizeCard(m));
+        const card = normalizeCard(m);
+        saveCard(card);
+        aniMap.set(Number(m.id), card);
       }
     } catch {}
   }
 
-  const filtered = merged.filter((item) => {
-    const card = aniMap.get(Number(item.anilistId));
-    const maxEps = Number(card?.episodes) || 0;
-    return maxEps <= 0 || Number(item.epNum) <= maxEps;
-  });
-  const sliced = filtered.slice(0, limit);
-  const epLookupResults = await Promise.allSettled(
-    sliced.map((item) =>
-      Promise.race([
-        getOgEpisodes(item.anilistId),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 3500)),
-      ])
-    )
-  );
+  // A recent card only needs its own episode and local view count.
+  const lookups = new Map();
+  const epLookupResults = await Promise.all(sliced.map(item => {
+    const id = Number(item.anilistId);
+    if (!lookups.has(id)) {
+      lookups.set(id, Promise.all([
+        readEpisodes(id),
+        getAnimeViewsMap(id).catch(() => new Map()),
+      ]));
+    }
+    return lookups.get(id);
+  }));
 
   const results = sliced.map((item, idx) => {
     const card = aniMap.get(Number(item.anilistId));
     const cover = card?.img || item.fallbackCover || "";
-    const banner = card?.banner_image || cover;
+    const banner = card?.banner_image || item.fallbackBanner || cover;
     const epNum = Number(item.epNum);
-    const epData = epLookupResults[idx]?.status === "fulfilled" ? epLookupResults[idx].value?.episodes : null;
+    const [cachedEpisodes, views] = epLookupResults[idx];
+    const epData = cachedEpisodes?.episodes;
     const matchedEp = Array.isArray(epData) ? epData.find((e) => Number(e.ep_num || e.number) === epNum) : null;
-    const isRealEpThumb = (u) => typeof u === "string" && (u.includes("thetvdb.com") || u.includes("image.tmdb.org"));
+    const isRealEpThumb = (u) => typeof u === "string" && (u.includes("thetvdb.com") || u.includes("image.tmdb.org") || u.startsWith("https://anipm.pk/api/anime/art/still/"));
     const epImage =
+      item.still ||
       (isRealEpThumb(matchedEp?.img) ? matchedEp.img : "") ||
       banner ||
       cover;
     return {
       id: encodeOgId(item.anilistId),
       anilist_id: Number(item.anilistId),
-      mal_id: card?.mal_id || Number(item.anilistId),
+      mal_id: card?.mal_id || item.malId || null,
       type: "anime",
-      aired_at: Number.isFinite(item.airedAt) ? item.airedAt : Date.now(),
+      aired_at: item.airedAt,
       ep_num: epNum,
       ep_name: item.epTitle || matchedEp?.name || `Episode ${epNum}`,
       ep_image: epImage,
       title: card?.title || { romaji: item.fallbackTitle || "Untitled", english: item.fallbackTitle || "Untitled", native: "" },
-      status: card?.status || "RELEASING",
+      status: card?.status || item.status || "RELEASING",
       is_adult: false,
-      format: card?.format || "TV",
-      year: card?.year || new Date().getUTCFullYear(),
+      format: card?.format || item.format || "TV",
+      year: card?.year || item.year || new Date().getUTCFullYear(),
       cover_image: card?.cover_image || { extraLarge: cover, large: cover, medium: cover, small: cover },
       img: cover,
       poster: cover,
@@ -544,21 +469,18 @@ export async function getOgRecent(page = 1, perPage = 12) {
       banner_image: banner,
       sub: item.sub,
       dub: item.dub,
-      views: matchedEp?.views || 0,
+      views: views.get(epNum) || 0,
     };
   });
 
   const payload = {
     results,
-    total: 240,
+    total: feed.length + Number(moreRecent()),
     current_page: p,
-    has_next_page: results.length >= Math.min(limit, 8),
-    last_page: 20,
+    has_next_page: p * limit < feed.length || moreRecent(),
+    last_page: Math.ceil((feed.length + Number(moreRecent())) / limit),
   };
 
-  if (results.length) {
-    await setAsync(cacheKey, payload, 30 * 60_000);
-  }
   return payload;
 }
 
@@ -586,12 +508,12 @@ const SORT_MAP = {
 };
 
 export async function getOgSearch(params = {}) {
-  const page = Math.max(1, Number(params.page) || 1);
-  const perPage = Math.min(50, Math.max(1, Number(params.per_page) || 20));
+  const page = Number.isSafeInteger(Number(params.page)) ? Math.max(1,Number(params.page)) : 1;
+  const perPage = Math.min(50, Math.max(1, Math.floor(Number(params.per_page)) || 20));
   const query = String(params.query || "").trim();
   const rawSort = String(params.sort || "POPULARITY_DESC").trim().toUpperCase();
   const sort = SORT_MAP[rawSort] || (query ? "SEARCH_MATCH" : "POPULARITY_DESC");
-  const cacheKey = `og:search:v3:${JSON.stringify({ ...params, page, perPage, query, sort })}`;
+  const cacheKey = `og:search:v5:${JSON.stringify({ ...params, page, perPage, query, sort })}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -632,8 +554,16 @@ export async function getOgSearch(params = {}) {
     }
   `;
 
-  const data = await queryAniList(q, vars, 7000);
-  const results = (data?.Page?.media || []).map(normalizeCard).filter(Boolean);
+  const eligible = canSearchAniPM(vars);
+  const data = eligible
+    ? await combinedSearch(vars, args => queryAniList(q, args, 1700, false))
+    : await singleFlight(cacheKey, () => queryAniList(q, vars, 7000)).catch(() => null);
+  if (!data) return null;
+  const results = data.Page.media.map(m => {
+    const card = normalizeCard(m);
+    if (card && eligible && !m.idMal) card.mal_id = null;
+    return card;
+  }).filter(Boolean);
   const pageInfo = data?.Page?.pageInfo || { total: results.length, currentPage: page, lastPage: page, hasNextPage: false };
   const payload = {
     results,
@@ -644,7 +574,10 @@ export async function getOgSearch(params = {}) {
     per_page: perPage,
     pageInfo,
   };
-  await setAsync(cacheKey, payload, 5 * 60_000);
+  if (!eligible) await setAsync(cacheKey, payload, results.length ? 300000 : 60000);
+  if (data.Page?.partial) {
+    Object.defineProperty(payload, "_partial", { value: true, enumerable: false });
+  }
   return payload;
 }
 
@@ -653,7 +586,7 @@ export async function getOgSchedule(dateParam = null) {
   const validDate = Number.isNaN(baseDate.getTime()) ? new Date() : baseDate;
   const dayKey = validDate.toISOString().slice(0, 10);
 
-  const cacheKey = `og:schedule:v4:${dayKey}`;
+  const cacheKey = `og:schedule:v5:${process.env.ANIMESCHEDULE_TOKEN ? "as" : "base"}:${dayKey}`;
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
@@ -729,15 +662,30 @@ export async function getOgSchedule(dateParam = null) {
         }
       }
       if (items.length) {
-        await setAsync(cacheKey, items, 15 * 60_000);
-        return items;
+        const adjusted = await scheduledTimes(items, validDate);
+        if (adjusted.length) await setAsync(cacheKey, adjusted, 15 * 60_000);
+        return adjusted;
       }
     }
   } catch {}
 
-  // 2. Fallback: AniList GraphQL airingSchedules
+  // Schedule fallback for the same UTC window.
   const dayStart = Math.floor(Date.UTC(validDate.getUTCFullYear(), validDate.getUTCMonth(), validDate.getUTCDate(), 0, 0, 0) / 1000) - 86400;
   const weekEnd = dayStart + 7 * 86400;
+  const schedule = await partner("schedule");
+  const rows = (Array.isArray(schedule) ? schedule : []).flatMap(s => {
+    const ms = Date.parse(s.airingAt);
+    if (s.adult || !s.anilistId || !s.episode || !(ms >= dayStart * 1000 && ms < weekEnd * 1000)) return [];
+    const card = normalizeCard({ id: s.anilistId, title: { english: s.title, native: s.nativeTitle }, coverImage: { large: s.poster } });
+    return [{ ...card, episode: s.episode, ep_num: s.episode, airing_ep: s.episode,
+      airingAt: ms / 1000, airing_at: ms, aired_at: ms, air_type: s.kind,
+      is_dub: s.kind === "dub", delayed: s.delayed ? "Delayed" : null }];
+  });
+  if (rows.length) {
+    const adjusted = await scheduledTimes(rows, validDate);
+    if (adjusted.length) await setAsync(cacheKey, adjusted, 15 * 60_000);
+    return adjusted;
+  }
   const q = `
     query ($start: Int, $end: Int) {
       Page(page: 1, perPage: 50) {
@@ -766,8 +714,9 @@ export async function getOgSchedule(dateParam = null) {
       is_dub: false,
     }));
 
-  await setAsync(cacheKey, results, 15 * 60_000);
-  return results;
+  const adjusted = await scheduledTimes(results, validDate);
+  if (adjusted.length) await setAsync(cacheKey, adjusted, 15 * 60_000);
+  return adjusted;
 }
 
 export async function getOgRandom() {

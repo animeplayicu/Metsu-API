@@ -75,7 +75,7 @@ let diskDel   = () => {};
 
 if (IS_LOCAL_NODE) {
   const { readFileSync, mkdirSync, existsSync } = await import("node:fs");
-  const { writeFile, unlink }                   = await import("node:fs/promises");
+  const { writeFile, unlink, readdir, readFile }                   = await import("node:fs/promises");
   const { join, dirname }                        = await import("node:path");
   const { fileURLToPath }                        = await import("node:url");
 
@@ -83,8 +83,23 @@ if (IS_LOCAL_NODE) {
   const CACHE_DIR = join(__dir, ".cache");
   try { mkdirSync(CACHE_DIR, { recursive: true }); } catch {}
 
-  const keyToPath = (key) =>
-    join(CACHE_DIR, key.replace(/[^a-zA-Z0-9_-]/g, "_") + ".json");
+  const { createHash } = await import("node:crypto");
+  const keyToPath = key => join(CACHE_DIR, createHash("sha256").update(key).digest("hex") + ".json");
+  let nextCleanup = 0;
+  let cursor = 0;
+  async function cleanExpired() {
+    if (Date.now() < nextCleanup) return;
+    nextCleanup = Date.now() + 300000;
+    const files = (await readdir(CACHE_DIR)).filter(name => name.endsWith(".json"));
+    for (const name of files.slice(cursor, cursor + 50)) {
+      const file = join(CACHE_DIR, name);
+      try {
+        const entry = decodeEntry(await readFile(file, "utf8"));
+        if (entry?.expiresAt < Date.now()) await unlink(file);
+      } catch {}
+    }
+    cursor = cursor + 50 >= files.length ? 0 : cursor + 50;
+  }
 
   diskRead = (key) => {
     try {
@@ -95,6 +110,7 @@ if (IS_LOCAL_NODE) {
   };
 
   diskWrite = (key, entry) => {
+    cleanExpired().catch(() => {});
     writeFile(keyToPath(key), encodeEntry(entry)).catch(() => {});
   };
 

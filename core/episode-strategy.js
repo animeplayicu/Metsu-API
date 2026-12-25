@@ -14,7 +14,6 @@ import { getEpisodes as animedunyaEpisodes } from "../providers/animedunya.js";
 import { getEpisodes as animeonsenEpisodes } from "../providers/animeonsen.js";
 import { getEpisodes as anipmEpisodes }      from "../providers/anipm.js";
 import { getEpisodes as anipmbetaEpisodes }  from "../providers/anipmbeta.js";
-import { getEpisodes as gotakuEpisodes }     from "../providers/gotaku.js";
 import { getEpisodes as strmcxEpisodes }     from "../providers/strmcx.js";
 const inflight  = new Map();
 const bgRunning = new Set();
@@ -89,7 +88,6 @@ const PROVIDER_ALIASES = {
   anipm: "anipm",
   ani:   "anipm",
   anipmbeta: "anipmbeta",
-  gotaku: "gotaku",
   strmcx: "strmcx",
 };
 
@@ -118,7 +116,6 @@ function providerFns(anilistId, status, ctx) {
     animeonsen: () => withCache(`epv:animeonsen:${anilistId}`, status, () => animeonsenEpisodes(anilistId, ctx)),
     anipm:      () => withCache(`epv:anipm:${anilistId}`,      status, () => anipmEpisodes(anilistId, ctx)),
     anipmbeta:  () => withCache(`epv:anipmbeta:${anilistId}`,  status, () => anipmbetaEpisodes(anilistId, ctx)),
-    gotaku:     () => withCache(`epv:gotaku:${anilistId}`,     status, () => gotakuEpisodes(anilistId, ctx)),
     strmcx:     () => withCache(`epv:strmcx:${anilistId}`,     status, () => strmcxEpisodes(anilistId, ctx)),
   };
 }

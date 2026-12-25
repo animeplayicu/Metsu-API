@@ -1,3 +1,4 @@
+import { queueJson } from "../core/atomic-json.js";
 import fs from "node:fs";
 import path from "node:path";
 import { getMedia } from "../core/anilist.js";
@@ -604,7 +605,7 @@ export async function handleWatch(anilistId, audio, epNum, ctx = {}) {
       by_mal,
       by_slug
     });
-    fs.promises.writeFile(dbPath, payload, "utf8").catch(() => {});
+    queueJson(dbPath, payload).catch(err => console.warn("[animegg] save failed", err.message));
   } catch {}
 
   return json({

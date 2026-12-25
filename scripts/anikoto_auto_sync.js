@@ -151,7 +151,13 @@ async function resolveEpisodeServers(showId, epNum, audio = 'sub') {
   }
 }
 
-export async function runAutoSync(maxShowsToSync = 20) {
+let running;
+export function runAutoSync(maxShowsToSync = 20) {
+  running ??= performSync(maxShowsToSync).finally(() => { running = null; });
+  return running;
+}
+
+async function performSync(maxShowsToSync) {
   console.log(`[Auto-Sync] === Starting Anikoto 6-Hour Auto-Sync (Max: ${maxShowsToSync}) ===`);
   const db = loadDb();
   const recentItems = await fetchRecentlyUpdated(1);

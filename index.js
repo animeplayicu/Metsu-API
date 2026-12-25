@@ -13,7 +13,6 @@ import animeonsenHandler           from "./providers/animeonsen.js";
 import anipmHandler                from "./providers/anipm.js";
 import anipmbetaHandler            from "./providers/anipmbeta.js";
 import flicxHandler                from "./providers/flicx.js";
-import gotakuHandler               from "./providers/gotaku.js";
 import strmcxHandler               from "./providers/strmcx.js";
 import { getEpisodesResponse, getFilteredEpisodesResponse } from "./core/episode-cache.js";
 import { resolveProviders }         from "./core/episode-strategy.js";
@@ -380,36 +379,6 @@ async function handleApiFetch(request, env) {
     m = path.match(/^\/stream\/flicx\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
     if (m) {
       return flicxHandler.fetch(request);
-    }
-
-    m = path.match(/^\/watch\/gotaku\/([a-zA-Z0-9_-]+)\/(sub|dub)\/(?:gotaku-)?(\d+)\/?$/);
-    if (m) {
-      const [, id, audio, ep] = m;
-      return cachedWatch(
-        `watch:gotaku:${id}:${audio}:${ep}`,
-        () => gotakuHandler.fetch(request),
-        5 * 60_000
-      );
-    }
-
-    m = path.match(/^\/watch\/gotaku\/([a-zA-Z0-9_-]+)\/(\d+)\/?$/);
-    if (m) {
-      const [, id, ep] = m;
-      return cachedWatch(
-        `watch:gotaku:${id}:sub:${ep}`,
-        () => gotakuHandler.fetch(request),
-        5 * 60_000
-      );
-    }
-
-    m = path.match(/^\/embed\/gotaku\/([a-zA-Z0-9_-]+)\/(\d+)\/?$/);
-    if (m) {
-      return gotakuHandler.fetch(request);
-    }
-
-    m = path.match(/^\/episodes\/gotaku\/([a-zA-Z0-9_-]+)\/?$/);
-    if (m) {
-      return gotakuHandler.fetch(request);
     }
 
     m = path.match(/^\/watch\/strmcx\/(\d+)\/(sub|dub)\/(?:strmcx-)?(\d+)\/?$/);

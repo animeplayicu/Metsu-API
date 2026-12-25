@@ -1,3 +1,4 @@
+import { replaceJson } from "./atomic-json.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -103,7 +104,7 @@ function scheduleFlush() {
 export function flushToDisk() {
   if (!isDirty) return;
   try {
-    fs.writeFileSync(DOWNLOADS_DB_PATH, JSON.stringify(DOWNLOADS_DB, null, 2), "utf8");
+    replaceJson(DOWNLOADS_DB_PATH, JSON.stringify(DOWNLOADS_DB, null, 2));
     lastDownloadsMtime = fs.statSync(DOWNLOADS_DB_PATH).mtimeMs;
     isDirty = false;
   } catch (err) {
