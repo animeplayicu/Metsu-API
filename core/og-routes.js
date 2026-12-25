@@ -1,4 +1,4 @@
-import { recentTtl } from "./episode-sync.js";
+import { recentTtl, partnerMedia } from "./episode-sync.js";
 import { getFlixCatalog } from "./flix-catalog.js";
 import aniyanHandler from "../providers/aniyan.js";
 /**
@@ -128,6 +128,37 @@ function normalizeSkips(data) {
   return { skips: { intro, outro }, intro, outro };
 }
 
+export async function serverStatus(id, lookup = getMedia, backup = partnerMedia) {
+  const media = await lookup(id).catch(() => null);
+  if (media?.status && media._statusConfirmed !== false) return media.status.toUpperCase();
+  const cacheKey = "server-status:v1:" + id;
+  const hit = await getAsync(cacheKey);
+  if (isFresh(hit)) return hit.data;
+  const other = await backup(id).catch(() => null);
+  if (!other?.status) return "";
+  const status = other.status.toUpperCase();
+  await setAsync(cacheKey, status, 900000);
+  return status;
+}
+
+const failureStage = Symbol("failureStage");
+function providerError(stage, status, upstream) {
+  return Object.assign(new Error(stage), { [failureStage]: stage, status, upstream });
+}
+
+function classifyFailure(message) {
+  const text = typeof message === "string" ? message : "";
+  if (/timeout|timed out|aborted/i.test(text)) return "timeout";
+  if (/no validated HLS|no playable|playlist|segment/i.test(text)) return "validation";
+  if (/mapping|resolve AniList|anime not found|title candidates/i.test(text)) return "mapping";
+  if (/audio unavailable|episode .*not found/i.test(text)) return "episode";
+  if (/catalog|no matching server/i.test(text)) return "catalog";
+  if (/invalid json|invalid source/i.test(text)) return "schema";
+  if (/no hls source/i.test(text)) return "no-hls";
+  if (/HTTP [45]\d\d/.test(text)) return "upstream";
+  return "provider";
+}
+
 async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   const origin = new URL(requestUrl).origin.replace(/^http:\/\/api\.animetsu\.site/i, "https://api.animetsu.site");
   const effectiveOrigin = origin.includes("localhost") ? origin : "https://api.animetsu.site";
@@ -137,7 +168,7 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
     const servers = Array.isArray(data?.servers) ? data.servers : [];
     const byAudio = servers.filter((s) => String(s.dataType || "").toLowerCase() === audio);
     const chosen = (byAudio.find((s) => s.serverName === "HD-1") || byAudio[0]) || (audio === "sub" ? servers[0] : null);
-    if (!chosen?.dataLink) return null;
+    if (!chosen?.dataLink) throw providerError("catalog");
     const u = new URL(chosen.dataLink);
     if (!u.searchParams.has("v")) u.searchParams.set("v", "2");
     if (audio === "dub") u.searchParams.set("a", "1");
@@ -173,9 +204,13 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
     return null;
   }
 
-  if (!res || !res.ok) return null;
+  if (!res) throw providerError("missing-response");
   const data = await res.json().catch(() => null);
-  if (!data || data.error) return null;
+  if (!res.ok || !data || data.error) {
+    const message = typeof data?.error === "string" ? data.error : "";
+    const upstream = Number(message.match(/HTTP ([45]\d\d)\b/)?.[1]) || undefined;
+    throw providerError(!data && res.ok ? "schema" : classifyFailure(message), res.status, upstream);
+  }
 
   const isMp4 = key === "gg";
   const streamCandidates = Array.isArray(data.streams) ? data.streams : [];
@@ -216,7 +251,7 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
     }
   }
 
-  if (!sources.length) return null;
+  if (!sources.length) throw providerError("empty-sources");
 
   const refererMap = {
     bee: "https://megaplay.buzz/",
@@ -405,15 +440,14 @@ export async function handleOgRoutes(request, env, rawPath, url) {
   if (m) {
     const id = resolveAnilistId(m[1]);
     if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
-    const media = await getMedia(id).catch(() => null);
-    const status = String(media?.status || "").toUpperCase();
+    const status = await serverStatus(id);
     const isFinished = status === "FINISHED" || status === "CANCELLED";
     const order = isFinished ? ORDER_FINISHED : ORDER_RELEASING;
     const servers = order.map((key, idx) => ({
       ...SERVER_META[key],
       default: idx === 0,
     }));
-    const cacheHeaders = (media && media._statusConfirmed !== false)
+    const cacheHeaders = status
       ? cdnCacheHeaders(900, 300, 600)
       : { "Cache-Control": "no-store" };
     return jsonWithHeaders(servers, 200, cacheHeaders);
@@ -435,8 +469,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
 
     let order;
     if (reqServer === "auto") {
-      const media = await getMedia(id).catch(() => null);
-      const status = String(media?.status || "").toUpperCase();
+      const status = await serverStatus(id);
       const isFinished = status === "FINISHED" || status === "CANCELLED";
       order = isFinished ? ORDER_FINISHED : ORDER_RELEASING;
     } else {
@@ -446,7 +479,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     if (reqServer !== "auto" && !Object.hasOwn(SERVER_META, reqServer)) {
       return jsonWithHeaders({ error: "Unknown server", sources: [] }, 404, { "Cache-Control": "no-store" });
     }
-    const version = reqServer === "auto" ? "v5" : reqServer === "ree" ? "v4" : "v2";
+    const version = reqServer === "auto" ? "v6" : reqServer === "ree" ? "v4" : "v2";
     const cacheKey = `og:oppai:${version}:${id}:${ep}:${audio}:${reqServer}`;
     const cached = await getAsync(cacheKey);
     const isStalePam = reqServer === "pam" && !String(cached?.data?.sources?.[0]?.url || "").includes("m3u8");
@@ -457,6 +490,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     }
 
     for (const key of order) {
+      const started = Date.now();
       try {
         const result = await resolveSingleProvider(key, id, ep, audio, request.url, env);
         if (result && result.sources?.length) {
@@ -466,7 +500,16 @@ export async function handleOgRoutes(request, env, rawPath, url) {
           if (key === "ree") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
           return jsonWithHeaders(result, 200, cdnCacheHeaders(600, 300, 300));
         }
-      } catch {}
+        throw providerError("empty-sources");
+      } catch (error) {
+        const stage = error?.name === "TimeoutError" || error?.name === "AbortError"
+          ? "timeout" : error?.[failureStage] || classifyFailure(error?.message);
+        console.warn("[provider-failure]", JSON.stringify({
+          server: key, id, episode: Number(ep), audio, stage,
+          status: Number(error?.status) || undefined, upstream: Number(error?.upstream) || undefined,
+          elapsedMs: Date.now() - started
+        }));
+      }
     }
 
     return jsonWithHeaders({

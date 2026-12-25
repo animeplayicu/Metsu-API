@@ -57,3 +57,12 @@ test("parallel catalog writes retain verified IDs on disk", async () => {
   assert.equal(db.aniyan[100].episodes[1].s_id, 222);
   assert.equal(db.aniyan[100].episodes[1].stream_url, undefined);
 });
+
+test("selects a verified later season without changing the original entries", async t => {
+  const target = { ...show, ani_id: 401, slug: "later" };
+  const media = { idMal: 200, format: "TV", title: { english: "Later" } };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ anime: [show,target] }));
+  const result = await catalog(401,{media});
+  assert.equal(result.slug,"later");
+  assert.equal(result.anilist_id,401);
+});

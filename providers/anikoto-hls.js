@@ -1,3 +1,4 @@
+import { providerGet, failureSummary } from "../core/provider-request.js";
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
 import { getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
 
@@ -19,7 +20,8 @@ export function embedId(url, audio) {
 
 export async function fetchWithCfFallback(url, options = {}) {
   const headers = { "User-Agent": UA, ...options.headers };
-  const response = await fetch(url, { ...options, headers });
+  const signal = options.signal || AbortSignal.timeout(9000);
+  const response = await providerGet(url, { ...options, headers, signal });
   const target = String(url);
   if (!/^https?:/i.test(target)) return response;
   const ct = (response.headers?.get?.("content-type") || "").toLowerCase();
@@ -34,18 +36,19 @@ export async function fetchWithCfFallback(url, options = {}) {
   const wreq = await getWreqFetch().catch(() => null);
   if (wreq) {
     try {
-      const wRes = await wreq(target, { method: options.method || "GET", headers: wreqHdrs, redirect: "follow" });
+      const wRes = await wreq(target, { method: options.method || "GET", headers: wreqHdrs, redirect: "follow", signal });
       const wCt = (wRes.headers?.get?.("content-type") || "").toLowerCase();
       if (wRes.ok && !/html/i.test(wCt)) return wRes;
     } catch {}
   }
 
   try {
-    const rRes = await fetchViaCfRelay(target, options.method || "GET", hdrObj.Referer || hdrObj.referer || "", UA);
+    const rRes = await fetchViaCfRelay(target, options.method || "GET", hdrObj.Referer || hdrObj.referer || "", UA, undefined, undefined, signal);
     const rCt = (rRes?.headers?.get?.("content-type") || "").toLowerCase();
     if (rRes && rRes.ok && !/html/i.test(rCt)) return rRes;
   } catch {}
 
+  signal.throwIfAborted();
   return response;
 }
 
@@ -81,6 +84,7 @@ async function probe(link, signal) {
 export async function resolveHls({ id, mal, episode, audio, saved, refresh, scrape }, test = probe) {
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(14000)]);
+  const reasons = new Set();
   async function attempt(kind, value, abort) {
     if (!Number.isSafeInteger(+value) || +value < 1 || abort.aborted) throw Error("Missing mapping");
     const path = kind + "/" + value + "/" + (kind === "s-2" ? "" : episode + "/") + audio;
@@ -91,6 +95,7 @@ export async function resolveHls({ id, mal, episode, audio, saved, refresh, scra
       misses.delete(path);
       return { ...result, link, kind };
     } catch (error) {
+      reasons.add(failureSummary(error));
       if (!abort.aborted && /HTTP (404|410)|file id not found|has no sources/i.test(error.message)) {
         remember(misses, path, Date.now() + 60000);
       }
@@ -115,7 +120,16 @@ export async function resolveHls({ id, mal, episode, audio, saved, refresh, scra
     try { return await attempt("s-2", saved, AbortSignal.timeout(14000)); }
     catch { /* Continue to the website if this episode ID no longer works. */ }
   }
-  return scrape();
+  try {
+    const result = await scrape();
+    if (result?.status !== 200 || !result.scraped?.streams?.some(s => s.type === "hls")) {
+      console.warn("[bee] failed", id, episode, audio, [...reasons].join("; ") || "mapping", "site", result?.status);
+    }
+    return result;
+  } catch (error) {
+    console.warn("[bee] failed", id, episode, audio, [...reasons].join("; ") || "mapping", "site", failureSummary(error));
+    throw error;
+  }
 }
 
 export async function cachedHls(key, refresh, resolve) {

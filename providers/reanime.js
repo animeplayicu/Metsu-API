@@ -243,7 +243,7 @@ async function resolveStream3(anilistId, audio, ep, env) {
       if (signal.aborted || !await check(stream)) throw Error("Playlist or segment unavailable");
       return { ...stream, fallbackVariant, fallbackQuality };
     } catch (error) {
-      if (!signal.aborted) console.warn("[reanime] failed", ...context, stage);
+      if (!signal.aborted) console.warn("[reanime] failed", ...context, stage, /Timeout|Abort/.test(error?.name) ? "timeout" : "unavailable");
       throw error;
     }
   }, url => catalogResponse(url, env));
@@ -397,7 +397,7 @@ var reanime_default = {
       if (m) return await handleStream3(m[1], m[2], m[3], request, env);
       return json3({ error: "Not found", routes: ["GET /episodes/:anilistId", "GET /watch/:anilistId/sub|dub/:ep", "GET /stream/:anilistId/sub|dub/:ep"] }, 404);
     } catch (err) {
-      return json3({ error: err.message, "Raw-ERROR": err.rawBody ?? null, ...err.debug ? { debug: err.debug } : {}, stack: err.stack }, 500);
+      return json3({ error: "ReAnime request failed" }, 502);
     }
   }
 };

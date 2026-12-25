@@ -36,6 +36,12 @@ test("secondary MAL match only when unambiguous, distinct seasons kept",()=>{
   assert.equal(merged.length,2);
   assert.equal(merged[0].title.native,"native");
 });
+test("all three providers healthy retain 30 minute title cache", async t=>{
+  t.mock.method(globalThis,"fetch",async url=>url.includes("anilist")
+    ? Response.json({data:{Page:{media:[{id:21,title:{english:"One Piece"}}]}}})
+    : empty(url));
+  assert.match((await search("OnePiece")).cache,/s-maxage=1800,/);
+});
 test("timeout returns combined AniPM and ReAnime, deduplicates before slicing",async t=>{
   const calls=[];
   t.mock.method(globalThis,"fetch",async url=>{
@@ -54,7 +60,7 @@ test("timeout returns combined AniPM and ReAnime, deduplicates before slicing",a
   assert.equal(a.total,3);
   assert.equal(b.results[0].anilist_id,25);
   assert.equal(b.has_next_page,false);
-  assert.match(a.cache,/s-maxage=1800,/);
+  assert.match(a.cache,/s-maxage=300,/);
   assert.equal(calls.length,3);
 });
 test("429 cooldown and all-source outage",async t=>{

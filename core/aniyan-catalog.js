@@ -1,3 +1,4 @@
+import { providerGet } from "./provider-request.js";
 import { getMedia } from "./anilist.js";
 import { readCatalog, updateCatalog } from "./anikoto-store.js";
 import { getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
@@ -11,24 +12,24 @@ export const failure = (status, message) => Object.assign(new Error(message), { 
 export async function aniyanData(path) {
   const targetUrl = "https://aniyan.to/data/" + path;
   const reqHeaders = { "User-Agent": UA, Accept: "application/json", Referer: "https://aniyan.to/" };
-  let r = await fetch(targetUrl, {
-    headers: reqHeaders, signal: AbortSignal.timeout(10000)
-  });
+  const signal = AbortSignal.timeout(10000);
+  let r = await providerGet(targetUrl, { headers: reqHeaders, signal });
   if (r.status === 403 || r.status >= 500) {
     const wreq = await getWreqFetch().catch(() => null);
     if (wreq) {
       try {
-        const wRes = await wreq(targetUrl, { method: "GET", headers: reqHeaders, redirect: "follow" });
+        const wRes = await wreq(targetUrl, { method: "GET", headers: reqHeaders, redirect: "follow", signal });
         if (wRes.ok || wRes.status === 404) r = wRes;
       } catch {}
     }
     if (!r.ok && r.status !== 404) {
       try {
-        const rRes = await fetchViaCfRelay(targetUrl, "GET", "https://aniyan.to/", UA);
+        const rRes = await fetchViaCfRelay(targetUrl, "GET", "https://aniyan.to/", UA, undefined, undefined, signal);
         if (rRes && (rRes.ok || rRes.status === 404)) r = rRes;
       } catch {}
     }
   }
+  signal.throwIfAborted();
   if (r.status === 404) return null;
   if (!r.ok) throw failure(502, "AniYan HTTP " + r.status);
   return r.json();
@@ -71,8 +72,13 @@ async function discover(id, media) {
   const slug = saved?.slug || legacy?.slug || db.by_mal?.[mal]?.slug;
   async function lookup(value, expected) {
     const data = await aniyanData("anime?slug=" + encodeURIComponent(value));
-    const show = data?.anime?.[0];
-    if (!format && show?.type === "Movie" && legacy?.type === "TV") return null;
+    const shows = Array.isArray(data?.anime) ? data.anime : [];
+    const valid = shows.filter(show => matches(show, id, expected, format));
+    const exact = valid.filter(show => show.slug === value);
+    const choices = exact.length ? exact : valid.filter(show => Number(show.ani_id) === id);
+    if (choices.length !== 1) return null;
+    const show = choices[0];
+    if (!format && show.type === "Movie" && legacy?.type === "TV") return null;
     return mapShow(show, id, expected, format);
   }
   if (slug) {

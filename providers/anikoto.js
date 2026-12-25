@@ -1,3 +1,5 @@
+import { partnerMedia } from "../core/episode-sync.js";
+import { providerGet } from "../core/provider-request.js";
 import { cachedHls, embedId, resolveHls, validatePlaylist } from "./anikoto-hls.js";
 import { signProxyUrl, getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
 import { readCatalog, updateCatalog } from "../core/anikoto-store.js";
@@ -29,18 +31,19 @@ function normalize(s) {
 
 async function httpGet(url, headers = {}) {
   const reqHeaders = { "User-Agent": UA, Accept: "text/html,*/*", ...headers };
-  let res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: reqHeaders });
+  const signal = AbortSignal.timeout(12000);
+  let res = await providerGet(url, { signal, headers: reqHeaders });
   if (res.status === 403 || res.status >= 500) {
     const wreq = await getWreqFetch().catch(() => null);
     if (wreq) {
       try {
-        const wRes = await wreq(url, { method: "GET", headers: reqHeaders, redirect: "follow" });
+        const wRes = await wreq(url, { method: "GET", headers: reqHeaders, redirect: "follow", signal });
         if (wRes.ok) res = wRes;
       } catch {}
     }
     if (!res.ok) {
       try {
-        const rRes = await fetchViaCfRelay(url, "GET", reqHeaders.Referer || `${ANIKOTO}/`, UA);
+        const rRes = await fetchViaCfRelay(url, "GET", reqHeaders.Referer || `${ANIKOTO}/`, UA, undefined, undefined, signal);
         if (rRes && rRes.ok) res = rRes;
       } catch {}
     }
@@ -55,7 +58,7 @@ async function httpGet(url, headers = {}) {
 }
 
 async function getJSON(url, headers = {}) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": UA, Accept: "application/json,*/*", ...headers } });
+  const res = await providerGet(url, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": UA, Accept: "application/json,*/*", ...headers } });
   if (!res.ok) {
     const _raw = await res.text().catch(() => null);
     const _e = new Error(`HTTP ${res.status} fetching ${url}`);
@@ -175,8 +178,20 @@ async function inspectAnikotoCandidate(candidate) {
   return episodes.length ? { ...candidate, showId, episodes } : null;
 }
 
+export function compatibleShow(row, media, verified) {
+  if (!row) return false;
+  const format = String(media?.format || verified?.format || "").toUpperCase();
+  const type = String(row.type || "").toUpperCase();
+  if (type === "MOVIE" && !format && verified?.episodes?.[2] && verified.slug !== row.slug) return false;
+  if (row.anilist_id && media?.id && Number(row.anilist_id) !== Number(media.id)) return false;
+  const mal = media?.idMal || verified?.mal_id;
+  if (mal && row.mal_id && Number(mal) !== Number(row.mal_id)) return false;
+  if (format.startsWith("TV") && type === "MOVIE" || format === "MOVIE" && type.startsWith("TV")) return false;
+  return true;
+}
+
 async function findAnikotoShow(media, anizip) {
-  const cacheKey = `anikoto:show:v2:${media.id}`;
+  const cacheKey = `anikoto:show:v3:${media.id}`;
   const cached = get(cacheKey);
   if (isFresh(cached)) {
     return cached.data;
@@ -188,7 +203,7 @@ async function findAnikotoShow(media, anizip) {
   const dbMatch = ANIKOTO_DB.by_anilist?.[String(media.id)] ||
                   (media.idMal ? ANIKOTO_DB.by_mal?.[String(media.idMal)] : null);
 
-  if (dbMatch && dbMatch.slug) {
+  if (dbMatch?.slug && compatibleShow(dbMatch, media, ANIKOTO_DB.aniyan?.[media.id])) {
     const directCandidate = {
       slug: dbMatch.slug,
       name: dbMatch.title,
@@ -232,7 +247,7 @@ async function findAnikotoShow(media, anizip) {
     }
   }
 
-  const candidates = [...allCandidatesMap.values()].map((candidate) => {
+  const candidates = [...allCandidatesMap.values()].filter(candidate => !dbMatch || candidate.slug !== dbMatch.slug || compatibleShow(dbMatch, media, ANIKOTO_DB.aniyan?.[media.id])).map((candidate) => {
     const titleScore = titleIdentityScore(titles, [candidate.name, candidate.jp, candidate.slug.replace(/-/g, " ")]);
     return { ...candidate, titleScore, legacyScore: scoreCandidate(candidate, media.title?.english, media.title?.romaji, media.synonyms || []) };
   }).filter((candidate) => candidate.titleScore >= 0.28)
@@ -374,8 +389,9 @@ export async function handleDownload(anilistId, audio = "sub", epNum = 1, ctx = 
 
   loadAnikotoDb();
   const idStr = String(anilistId);
-  const dbAnime = ANIKOTO_DB.by_anilist?.[idStr] || ANIKOTO_DB.by_slug?.[idStr] || null;
+  const candidate = ANIKOTO_DB.by_anilist?.[idStr] || ANIKOTO_DB.by_slug?.[idStr] || null;
   const media = ctx.media || await getMedia(anilistId).catch(() => null);
+  const dbAnime = compatibleShow(candidate, media, ANIKOTO_DB.aniyan?.[idStr]) ? candidate : null;
   const malId = media?.idMal || dbAnime?.mal_id || null;
 
   let show = null;
@@ -501,8 +517,9 @@ async function handleWatch(anilistId, audio, epNum, ctx = {}) {
   const key = [id, audio, episode].join(":");
   const data = await cachedHls(key, ctx.refresh, async () => {
     const db = readCatalog();
-    const row = db.by_anilist?.[id];
     const verified = db.aniyan?.[id];
+    const legacy = db.by_anilist?.[id];
+    const row = compatibleShow(legacy, ctx.media, verified) ? legacy : null;
     const old = row?.episodes_cache?.[audio + "_" + episode];
     const compatible = !verified || verified.slug === row?.slug;
     const saved = db.anikoto_embed_ids?.[key] ||
@@ -560,9 +577,11 @@ async function handleWatch(anilistId, audio, epNum, ctx = {}) {
 }
 
 async function scrapeWatch(anilistId, audio, epNum, ctx) {
-  const media = ctx.media || await getMedia(anilistId);
+  const media = ctx.media || await getMedia(anilistId).catch(() => null) || await partnerMedia(Number(anilistId));
   if (!media) return jsonResponse({ error: "Could not resolve AniList media" }, 404);
-  const malIdNum = media.idMal || readCatalog().by_anilist?.[anilistId]?.mal_id || null;
+  const db = readCatalog();
+  const legacy = db.by_anilist?.[anilistId];
+  const malIdNum = media.idMal || (compatibleShow(legacy, media, db.aniyan?.[anilistId]) ? legacy.mal_id : null);
 
   // FALLBACK: Classic Anikoto search and scraping pipeline
   const show = await findAnikotoShow(media, ctx.anizip);
@@ -979,7 +998,11 @@ export default {
       }
       return jsonResponse({ error: "Not found" }, 404);
     } catch (err) {
-      return jsonResponse({ error: err.message, stack: err.stack }, 500);
+      const status = err.message?.match(/^HTTP (\d{3})/);
+      const reason = status ? "Anikoto HTTP " + status[1] :
+        /timeout|abort/i.test(err.name) ? "Anikoto timeout" :
+        /No confident/.test(err.message) ? "Anikoto mapping unavailable" : "Anikoto request failed";
+      return jsonResponse({ error: reason }, 502);
     }
   }
 };

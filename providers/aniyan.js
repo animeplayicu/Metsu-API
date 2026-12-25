@@ -1,3 +1,4 @@
+import { failureSummary } from "../core/provider-request.js";
 import { catalog, aniyanData, failure } from "../core/aniyan-catalog.js";
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
 import { fetchWithCfFallback, validatePlaylist } from "./anikoto-hls.js";
@@ -72,6 +73,7 @@ async function resolve(row, audio, episode, ep) {
     { name: "HD-1", link: base + "?s=tcdn" }, { name: "HD-2", link: base + "?s=bcdn" }
   ] : [];
   const tried = new Set();
+  const reasons = new Set();
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt) {
@@ -88,9 +90,11 @@ async function resolve(row, audio, episode, ep) {
           episode, audio, servers, ...result };
       } catch (err) {
         if (!(err instanceof AggregateError)) throw err;
+        reasons.add(failureSummary(err));
         if (signal.aborted) break;
       }
     }
+    console.warn("[meg] failed", row.anilist_id, episode, audio, signal.aborted ? "timeout" : [...reasons].join("; ") || "no servers");
     throw failure(502, "No playable AniYan playlist");
   } finally {
     controller.abort();
@@ -142,7 +146,7 @@ export default {
       const location = await signProxyUrl(data.proxied_stream_url, env.PROXY_SECRET || process.env.PROXY_SECRET);
       return new Response(null, { status: 302, headers: { ...headers, Location: location } });
     } catch (err) {
-      return json({ error: err.status ? err.message : "AniYan request failed" }, err.status || 502);
+      return json({ error: err.status ? err.message : /Timeout|Abort/.test(err.name) ? "AniYan timeout" : "AniYan request failed" }, err.status || 502);
     }
   }
 };

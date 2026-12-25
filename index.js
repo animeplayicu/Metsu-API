@@ -378,7 +378,7 @@ async function handleApiFetch(request, env) {
 
     m = path.match(/^\/stream\/flicx\/(\d+)\/(sub|dub)\/(\d+)\/?$/);
     if (m) {
-      return flicxHandler.fetch(request);
+      return flicxHandler.fetch(request, env);
     }
 
     m = path.match(/^\/watch\/strmcx\/(\d+)\/(sub|dub)\/(?:strmcx-)?(\d+)\/?$/);

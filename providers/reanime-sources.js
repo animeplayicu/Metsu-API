@@ -61,7 +61,10 @@ export async function selectHls(id, ep, audio, extract, request = fetch) {
       } catch {
         failures.push(source + " catalog unavailable");
       }
-      if (!servers.length || signal.aborted) continue;
+      if (!servers.length || signal.aborted) {
+        console.warn("[reanime] catalog", new URL(url).hostname, id, ep, audio, signal.aborted ? "timeout" : failures.at(-1));
+        continue;
+      }
       const unique = [...new Map(servers.map(s => [s.dataLink, s])).values()];
       const attempts = unique.map(async server => {
         attempted.add(server.dataLink);

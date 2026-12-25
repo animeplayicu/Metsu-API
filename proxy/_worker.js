@@ -208,7 +208,7 @@ const redirectCache = new Map();
 // Short cooldown cache for hosts blocked by origin VPS IP (e.g. fernbucket / lostdreamland -> CF relay)
 const relayCooldownCache = new Map();
 
-export async function fetchViaCfRelay(targetHref, method, referer, userAgent, range, env) {
+export async function fetchViaCfRelay(targetHref, method, referer, userAgent, range, env, signal) {
   const relayBase = (env?.CF_PROXY_RELAY || (typeof process !== "undefined" ? process.env?.CF_PROXY_RELAY : "") || "").trim();
   if (!relayBase) return null;
   const relayUrl = new URL(relayBase);
@@ -228,6 +228,7 @@ export async function fetchViaCfRelay(targetHref, method, referer, userAgent, ra
   return fetch(relayUrl.toString(), {
     method,
     headers: relayHeaders,
+    signal: signal || AbortSignal.timeout(12000),
     redirect: "follow",
   });
 }
