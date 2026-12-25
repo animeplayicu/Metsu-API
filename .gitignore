@@ -3,3 +3,15 @@ node_modules/
 core/.cache/
 providers/2dhive.js
 extractors/babastream.js
+DL/
+*.zip
+
+# Local view counts and SQLite sidecar files
+/data/views.db
+/data/views.db-*
+/data/views.json
+/.local-backups/
+
+
+data/episodes.db
+data/episodes.db-*

@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-11-19T17:20:39.871Z",
-  "total_anime": 8838,
+  "updated_at": "2026-12-21T17:41:00.511Z",
+  "total_anime": 8845,
   "by_slug": {
     "devils-crest-dd6f6": {
       "show_id": 9070,
@@ -105,9 +105,66 @@
       "embed_url_dub": null,
       "watch_url": "https://anikototv.bz/watch/aoki-denshou-welsh-shedar-626fd/ep-{ep}",
       "episode_counts": {
-        "sub": 5,
-        "dub": 3,
+        "sub": 8,
+        "dub": 8,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_8": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/970866/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/970866/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/970866/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/970866/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853264560
+        }
       }
     },
     "dragon-ball-super-beerus-353c1": {
@@ -125,9 +182,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/dragon-ball-super-beerus-353c1/ep-{ep}",
       "episode_counts": {
-        "sub": 5,
-        "dub": 1,
+        "sub": 11,
+        "dub": 6,
         "total": 5
+      },
+      "episodes_cache": {
+        "sub_11": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/318885/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/318885/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/318885/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/318885/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853261580
+        }
       }
     },
     "steel-ball-run-jojo-s-bizarre-adventure-2nd-stage-56faa": {
@@ -327,9 +441,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/umayuru-full-gate-41717/ep-{ep}",
       "episode_counts": {
-        "sub": 7,
+        "sub": 12,
         "dub": 0,
         "total": 26
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/667205/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/667205/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/667205/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/667205/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853263562
+        }
       }
     },
     "a-returner-s-magic-should-be-special-season-2": {
@@ -996,9 +1167,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/psyren-9e5bb/ep-{ep}",
       "episode_counts": {
-        "sub": 5,
-        "dub": 4,
+        "sub": 9,
+        "dub": 7,
         "total": 5
+      },
+      "episodes_cache": {
+        "sub_9": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/404790/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/404790/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  118
+                ],
+                "outro": [
+                  1325,
+                  1415
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/404790/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  118
+                ],
+                "outro": [
+                  1325,
+                  1415
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/404790/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  118
+                ],
+                "outro": [
+                  1325,
+                  1415
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797874854802
+        }
       }
     },
     "hello-i-am-a-witch-and-my-crush-wants-me-to-make-a-love-potion-9f1d3": {
@@ -1016,9 +1244,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/hello-i-am-a-witch-and-my-crush-wants-me-to-make-a-love-potion-9f1d3/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
+        "sub": 12,
         "dub": 0,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/979555/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/979555/sub",
+              "skip_data": {
+                "intro": [
+                  114,
+                  203
+                ],
+                "outro": [
+                  1330,
+                  1420
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/979555/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  114,
+                  203
+                ],
+                "outro": [
+                  1330,
+                  1420
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/979555/sub",
+              "skip_data": {
+                "intro": [
+                  114,
+                  203
+                ],
+                "outro": [
+                  1330,
+                  1420
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797874859432
+        }
       }
     },
     "isekai-office-worker-the-other-world-s-books-depend-on-the-bean-counter-i-let-my-thoughts-wander-de2c9": {
@@ -1078,9 +1363,66 @@
       "embed_url_dub": null,
       "watch_url": "https://anikototv.bz/watch/ace-of-diamond-act-ii-season-2-part-2-eaa66/ep-{ep}",
       "episode_counts": {
-        "sub": 5,
+        "sub": 11,
         "dub": 0,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_11": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/901187/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/901187/sub",
+              "skip_data": {
+                "intro": [
+                  233,
+                  311
+                ],
+                "outro": [
+                  1312,
+                  1402
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/901187/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  233,
+                  311
+                ],
+                "outro": [
+                  1312,
+                  1402
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/901187/sub",
+              "skip_data": {
+                "intro": [
+                  233,
+                  311
+                ],
+                "outro": [
+                  1312,
+                  1402
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853267573
+        }
       }
     },
     "my-girlfriend-s-friend-5cc36": {
@@ -1100,9 +1442,66 @@
       "embed_url_dub": null,
       "watch_url": "https://anikototv.bz/watch/my-girlfriend-s-friend-5cc36/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
-        "dub": 0,
+        "sub": 12,
+        "dub": 1,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/568704/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/568704/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/568704/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/568704/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853252807
+        }
       }
     },
     "the-lonely-snow-widow-and-the-cursed-ring-59692": {
@@ -1164,9 +1563,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/i-m-dating-a-dark-summoner-3cccf/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
-        "dub": 0,
+        "sub": 12,
+        "dub": 4,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/492238/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/492238/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/492238/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/492238/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853256790
+        }
       }
     },
     "as-a-reincarnated-aristocrat-i-ll-use-my-appraisal-skill-to-rise-in-the-world-season-3-2b19b": {
@@ -1184,9 +1640,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/as-a-reincarnated-aristocrat-i-ll-use-my-appraisal-skill-to-rise-in-the-world-season-3-2b19b/ep-{ep}",
       "episode_counts": {
-        "sub": 7,
-        "dub": 5,
+        "sub": 12,
+        "dub": 11,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/334783/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/334783/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/334783/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/334783/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853260630
+        }
       }
     },
     "kanata-kara-c16d8": {
@@ -1206,9 +1719,66 @@
       "embed_url_dub": null,
       "watch_url": "https://anikototv.bz/watch/kanata-kara-c16d8/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
+        "sub": 12,
         "dub": 0,
         "total": 6
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/895445/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/895445/sub",
+              "skip_data": {
+                "intro": [
+                  106,
+                  196
+                ],
+                "outro": [
+                  1330,
+                  1420
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/895445/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  106,
+                  196
+                ],
+                "outro": [
+                  1330,
+                  1420
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/895445/sub",
+              "skip_data": {
+                "intro": [
+                  106,
+                  196
+                ],
+                "outro": [
+                  1330,
+                  1420
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853258752
+        }
       }
     },
     "full-clearing-another-world-under-a-goddess-with-zero-believers-e35bd": {
@@ -1226,9 +1796,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/full-clearing-another-world-under-a-goddess-with-zero-believers-e35bd/ep-{ep}",
       "episode_counts": {
-        "sub": 5,
-        "dub": 3,
+        "sub": 11,
+        "dub": 9,
         "total": 5
+      },
+      "episodes_cache": {
+        "sub_11": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/419372/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/419372/sub",
+              "skip_data": {
+                "intro": [
+                  65,
+                  155
+                ],
+                "outro": [
+                  1325,
+                  1415
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/419372/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  65,
+                  155
+                ],
+                "outro": [
+                  1325,
+                  1415
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/419372/sub",
+              "skip_data": {
+                "intro": [
+                  65,
+                  155
+                ],
+                "outro": [
+                  1325,
+                  1415
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853259661
+        }
       }
     },
     "hotel-inhumans-season-2-4d9fe": {
@@ -1246,9 +1873,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/hotel-inhumans-season-2-4d9fe/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
+        "sub": 12,
         "dub": 0,
         "total": 13
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/787927/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/787927/sub",
+              "skip_data": {
+                "intro": [
+                  166,
+                  256
+                ],
+                "outro": [
+                  1320,
+                  1410
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/787927/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  166,
+                  256
+                ],
+                "outro": [
+                  1320,
+                  1410
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/787927/sub",
+              "skip_data": {
+                "intro": [
+                  166,
+                  256
+                ],
+                "outro": [
+                  1320,
+                  1410
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853254804
+        }
       }
     },
     "overgeared-a487c": {
@@ -1286,9 +1970,51 @@
       },
       "watch_url": "https://anikototv.bz/watch/tank-chair-22bcb/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
-        "dub": 6,
+        "sub": 12,
+        "dub": 12,
         "total": 6
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/277151/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/277151/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/277151/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853255819
+        }
       }
     },
     "even-though-i-m-a-super-timid-noble-girl-i-accepted-the-bet-from-my-cunning-fiance-7ad8f": {
@@ -1306,9 +2032,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/even-though-i-m-a-super-timid-noble-girl-i-accepted-the-bet-from-my-cunning-fiance-7ad8f/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
+        "sub": 12,
         "dub": 0,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/596426/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/596426/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/596426/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/596426/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853257763
+        }
       }
     },
     "reborn-as-a-space-mercenary-i-woke-up-piloting-the-strongest-starship-8e842": {
@@ -1326,9 +2109,51 @@
       },
       "watch_url": "https://anikototv.bz/watch/reborn-as-a-space-mercenary-i-woke-up-piloting-the-strongest-starship-8e842/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
-        "dub": 6,
+        "sub": 12,
+        "dub": 12,
         "total": 13
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/365489/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/365489/sub",
+              "skip_data": {
+                "intro": [
+                  65,
+                  155
+                ],
+                "outro": [
+                  1326,
+                  1420
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/365489/sub",
+              "skip_data": {
+                "intro": [
+                  65,
+                  155
+                ],
+                "outro": [
+                  1326,
+                  1420
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853253777
+        }
       }
     },
     "uncle-s-obsession-with-cute-things-c43b4": {
@@ -1346,9 +2171,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/uncle-s-obsession-with-cute-things-c43b4/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
+        "sub": 12,
         "dub": 0,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/516358/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/516358/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  131
+                ],
+                "outro": [
+                  1330,
+                  1420
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/516358/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  131
+                ],
+                "outro": [
+                  1330,
+                  1420
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/516358/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  131
+                ],
+                "outro": [
+                  1330,
+                  1420
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853262585
+        }
       }
     },
     "aoashi-2nd-season": {
@@ -1368,9 +2250,66 @@
       "embed_url_dub": null,
       "watch_url": "https://anikototv.bz/watch/aoashi-2nd-season/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
-        "dub": 4,
+        "sub": 12,
+        "dub": 10,
         "total": 24
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/661717/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/661717/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  1212,
+                  1293
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/661717/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  1212,
+                  1293
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/661717/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  1212,
+                  1293
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853268547
+        }
       }
     },
     "mission-yozakura-family-season-2-part-2-3e97b": {
@@ -1388,9 +2327,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/mission-yozakura-family-season-2-part-2-3e97b/ep-{ep}",
       "episode_counts": {
-        "sub": 5,
+        "sub": 11,
         "dub": 0,
         "total": 5
+      },
+      "episodes_cache": {
+        "sub_11": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/586564/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/586564/sub",
+              "skip_data": {
+                "intro": [
+                  140,
+                  230
+                ],
+                "outro": [
+                  1346,
+                  1445
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/586564/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  140,
+                  230
+                ],
+                "outro": [
+                  1346,
+                  1445
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/586564/sub",
+              "skip_data": {
+                "intro": [
+                  140,
+                  230
+                ],
+                "outro": [
+                  1346,
+                  1445
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853272494
+        }
       }
     },
     "blue-box-season-2": {
@@ -1408,9 +2404,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/blue-box-season-2/ep-{ep}",
       "episode_counts": {
-        "sub": 5,
-        "dub": 5,
+        "sub": 11,
+        "dub": 11,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_11": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/980176/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/980176/sub",
+              "skip_data": {
+                "intro": [
+                  140,
+                  227
+                ],
+                "outro": [
+                  1344,
+                  1540
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/980176/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  140,
+                  227
+                ],
+                "outro": [
+                  1344,
+                  1540
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/980176/sub",
+              "skip_data": {
+                "intro": [
+                  140,
+                  227
+                ],
+                "outro": [
+                  1344,
+                  1540
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853271515
+        }
       }
     },
     "golden-curse-09004": {
@@ -1490,9 +2543,66 @@
       "embed_url_dub": null,
       "watch_url": "https://anikototv.bz/watch/kashita-maryoku-wa-revo-barai-de-kyousei-choushuu-b628e/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
+        "sub": 12,
         "dub": 0,
         "total": 6
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/624953/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/624953/sub",
+              "skip_data": {
+                "intro": [
+                  70,
+                  160
+                ],
+                "outro": [
+                  1258,
+                  1348
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/624953/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  70,
+                  160
+                ],
+                "outro": [
+                  1258,
+                  1348
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/624953/sub",
+              "skip_data": {
+                "intro": [
+                  70,
+                  160
+                ],
+                "outro": [
+                  1258,
+                  1348
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853274450
+        }
       }
     },
     "cardfight-vanguard-divinez-parallactic-clash-a50nl": {
@@ -1530,9 +2640,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/horror-collector-b794c/ep-{ep}",
       "episode_counts": {
-        "sub": 5,
-        "dub": 3,
+        "sub": 11,
+        "dub": 9,
         "total": 12
+      },
+      "episodes_cache": {
+        "sub_11": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/160862/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/160862/sub",
+              "skip_data": {
+                "intro": [
+                  19,
+                  109
+                ],
+                "outro": [
+                  1408,
+                  1498
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/160862/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  19,
+                  109
+                ],
+                "outro": [
+                  1408,
+                  1498
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/160862/sub",
+              "skip_data": {
+                "intro": [
+                  19,
+                  109
+                ],
+                "outro": [
+                  1408,
+                  1498
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853275870
+        }
       }
     },
     "dreamland-e1c9b": {
@@ -1550,8 +2717,8 @@
       },
       "watch_url": "https://anikototv.bz/watch/dreamland-e1c9b/ep-{ep}",
       "episode_counts": {
-        "sub": 4,
-        "dub": 4,
+        "sub": 10,
+        "dub": 10,
         "total": 10
       }
     },
@@ -1612,9 +2779,66 @@
       },
       "watch_url": "https://anikototv.bz/watch/ranma-1-2-2024-season-3-195b4/ep-{ep}",
       "episode_counts": {
-        "sub": 6,
-        "dub": 6,
+        "sub": 12,
+        "dub": 12,
         "total": 6
+      },
+      "episodes_cache": {
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/328444/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/328444/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  1451,
+                  1452
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/328444/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  1451,
+                  1452
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/328444/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  1451,
+                  1452
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853273478
+        }
       }
     },
     "black-clover-season-2": {
@@ -184995,7 +186219,7 @@
       },
       "watch_url": "https://anikototv.bz/watch/so-what-s-wrong-with-getting-reborn-as-a-goblin-b414a/ep-{ep}",
       "episode_counts": {
-        "sub": 7,
+        "sub": 12,
         "dub": 0,
         "total": 7
       },
@@ -185069,6 +186293,600 @@
             "Referer": "https://megaplay.buzz/"
           },
           "cached_at": 1795007854541
+        },
+        "sub_12": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/367477/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/367477/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  135
+                ],
+                "outro": [
+                  1364,
+                  1420
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/367477/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  135
+                ],
+                "outro": [
+                  1364,
+                  1420
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/367477/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  135
+                ],
+                "outro": [
+                  1364,
+                  1420
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797874855942
+        }
+      }
+    },
+    "kill-la-kill-goodbye-again-bd81d": {
+      "show_id": 11173,
+      "slug": "kill-la-kill-goodbye-again-bd81d",
+      "title": "Kill la Kill: GOODBYE AGAIN",
+      "jp_title": "Kill la Kill: GOODBYE AGAIN",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 21659,
+      "episodes": {
+        "sub": 1,
+        "dub": 1,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/kill-la-kill-goodbye-again-bd81d/ep-{ep}",
+      "episode_counts": {
+        "sub": 1,
+        "dub": 1,
+        "total": 1
+      },
+      "episodes_cache": {
+        "sub_1": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/506035/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/506035/sub",
+              "skip_data": {
+                "intro": [
+                  180,
+                  270
+                ],
+                "outro": [
+                  1548,
+                  1638
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/506035/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  180,
+                  270
+                ],
+                "outro": [
+                  1548,
+                  1638
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/506035/sub",
+              "skip_data": {
+                "intro": [
+                  180,
+                  270
+                ],
+                "outro": [
+                  1548,
+                  1638
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853251863
+        }
+      }
+    },
+    "the-idolm-ster-million-live-itsuka-mannaka-de-f8866": {
+      "show_id": 11099,
+      "slug": "the-idolm-ster-million-live-itsuka-mannaka-de-f8866",
+      "title": "The iDOLM@STER Million Live! Itsuka, Mannaka de",
+      "jp_title": "The iDOLM@STER Million Live! Itsuka, Mannaka de",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 61156,
+      "episodes": {
+        "sub": 1,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/the-idolm-ster-million-live-itsuka-mannaka-de-f8866/ep-{ep}",
+      "episode_counts": {
+        "sub": 1,
+        "dub": 0,
+        "total": 1
+      },
+      "episodes_cache": {
+        "sub_1": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/267302/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/267302/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/267302/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/267302/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853265524
+        }
+      }
+    },
+    "toward-the-terra-tv-specials-dd14b": {
+      "show_id": 11067,
+      "slug": "toward-the-terra-tv-specials-dd14b",
+      "title": "Toward the Terra (TV) Specials",
+      "jp_title": "Toward the Terra (TV) Specials",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 5037,
+      "episodes": {
+        "sub": 2,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/toward-the-terra-tv-specials-dd14b/ep-{ep}",
+      "episode_counts": {
+        "sub": 2,
+        "dub": 0,
+        "total": 2
+      },
+      "episodes_cache": {
+        "sub_2": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/440540/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/440540/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/440540/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/440540/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853266583
+        }
+      }
+    },
+    "huowang-34276": {
+      "show_id": 10125,
+      "slug": "huowang-34276",
+      "title": "Huowang",
+      "jp_title": "Huowang",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 59637,
+      "episodes": {
+        "sub": 4,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/huowang-34276/ep-{ep}",
+      "episode_counts": {
+        "sub": 4,
+        "dub": 0,
+        "total": 4
+      },
+      "episodes_cache": {
+        "sub_4": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/487761/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/487761/sub",
+              "skip_data": {
+                "intro": [
+                  27,
+                  118
+                ],
+                "outro": [
+                  1395,
+                  1489
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/487761/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  27,
+                  118
+                ],
+                "outro": [
+                  1395,
+                  1489
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/487761/sub",
+              "skip_data": {
+                "intro": [
+                  27,
+                  118
+                ],
+                "outro": [
+                  1395,
+                  1489
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853269555
+        }
+      }
+    },
+    "rakshasa-street-5-16486": {
+      "show_id": 11122,
+      "slug": "rakshasa-street-5-16486",
+      "title": "Rakshasa Street 5",
+      "jp_title": "Rakshasa Street 5",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 62958,
+      "episodes": {
+        "sub": 3,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/rakshasa-street-5-16486/ep-{ep}",
+      "episode_counts": {
+        "sub": 3,
+        "dub": 0,
+        "total": 3
+      },
+      "episodes_cache": {
+        "sub_3": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/228638/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/228638/sub",
+              "skip_data": {
+                "intro": [
+                  162,
+                  241
+                ],
+                "outro": [
+                  1057,
+                  1167
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/228638/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  162,
+                  241
+                ],
+                "outro": [
+                  1057,
+                  1167
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/228638/sub",
+              "skip_data": {
+                "intro": [
+                  162,
+                  241
+                ],
+                "outro": [
+                  1057,
+                  1167
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853270536
+        }
+      }
+    },
+    "usagi-no-mofy-69828": {
+      "show_id": 11263,
+      "slug": "usagi-no-mofy-69828",
+      "title": "Usagi no Mofy",
+      "jp_title": "Usagi no Mofy",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 21713,
+      "episodes": {
+        "sub": 10,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/usagi-no-mofy-69828/ep-{ep}",
+      "episode_counts": {
+        "sub": 10,
+        "dub": 0,
+        "total": 10
+      },
+      "episodes_cache": {
+        "sub_10": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/793993/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/793993/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/793993/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/793993/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797874852151
+        }
+      }
+    },
+    "tokyo-ghetto-01d26": {
+      "show_id": 11194,
+      "slug": "tokyo-ghetto-01d26",
+      "title": "Tokyo Ghetto",
+      "jp_title": "Tokyo Ghetto",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": null,
+      "episodes": {
+        "sub": 1,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/tokyo-ghetto-01d26/ep-{ep}",
+      "episode_counts": {
+        "sub": 1,
+        "dub": 0,
+        "total": 1
+      },
+      "episodes_cache": {
+        "sub_1": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/680724/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/680724/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/680724/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/680724/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797874857079
         }
       }
     }
@@ -408567,6 +410385,83 @@
         "total": 12
       }
     },
+    "5037": {
+      "show_id": 11067,
+      "slug": "toward-the-terra-tv-specials-dd14b",
+      "title": "Toward the Terra (TV) Specials",
+      "jp_title": "Toward the Terra (TV) Specials",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 5037,
+      "episodes": {
+        "sub": 2,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/toward-the-terra-tv-specials-dd14b/ep-{ep}",
+      "episode_counts": {
+        "sub": 2,
+        "dub": 0,
+        "total": 2
+      },
+      "episodes_cache": {
+        "sub_2": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/440540/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/440540/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/440540/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/440540/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853266583
+        }
+      }
+    },
     "5039": {
       "show_id": 3250,
       "slug": "kurozuka-2xoqq",
@@ -442154,6 +444049,83 @@
         "total": 1
       }
     },
+    "21659": {
+      "show_id": 11173,
+      "slug": "kill-la-kill-goodbye-again-bd81d",
+      "title": "Kill la Kill: GOODBYE AGAIN",
+      "jp_title": "Kill la Kill: GOODBYE AGAIN",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 21659,
+      "episodes": {
+        "sub": 1,
+        "dub": 1,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/kill-la-kill-goodbye-again-bd81d/ep-{ep}",
+      "episode_counts": {
+        "sub": 1,
+        "dub": 1,
+        "total": 1
+      },
+      "episodes_cache": {
+        "sub_1": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/506035/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/506035/sub",
+              "skip_data": {
+                "intro": [
+                  180,
+                  270
+                ],
+                "outro": [
+                  1548,
+                  1638
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/506035/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  180,
+                  270
+                ],
+                "outro": [
+                  1548,
+                  1638
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/506035/sub",
+              "skip_data": {
+                "intro": [
+                  180,
+                  270
+                ],
+                "outro": [
+                  1548,
+                  1638
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853251863
+        }
+      }
+    },
     "21677": {
       "show_id": 4398,
       "slug": "captain-earth-5sxnd",
@@ -442236,6 +444208,83 @@
         "sub": 1,
         "dub": 0,
         "total": 1
+      }
+    },
+    "21713": {
+      "show_id": 11263,
+      "slug": "usagi-no-mofy-69828",
+      "title": "Usagi no Mofy",
+      "jp_title": "Usagi no Mofy",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 21713,
+      "episodes": {
+        "sub": 10,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/usagi-no-mofy-69828/ep-{ep}",
+      "episode_counts": {
+        "sub": 10,
+        "dub": 0,
+        "total": 10
+      },
+      "episodes_cache": {
+        "sub_10": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/793993/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/793993/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/793993/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/793993/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797874852151
+        }
       }
     },
     "21729": {
@@ -522156,6 +524205,83 @@
         "total": 13
       }
     },
+    "59637": {
+      "show_id": 10125,
+      "slug": "huowang-34276",
+      "title": "Huowang",
+      "jp_title": "Huowang",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 59637,
+      "episodes": {
+        "sub": 4,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/huowang-34276/ep-{ep}",
+      "episode_counts": {
+        "sub": 4,
+        "dub": 0,
+        "total": 4
+      },
+      "episodes_cache": {
+        "sub_4": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/487761/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/487761/sub",
+              "skip_data": {
+                "intro": [
+                  27,
+                  118
+                ],
+                "outro": [
+                  1395,
+                  1489
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/487761/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  27,
+                  118
+                ],
+                "outro": [
+                  1395,
+                  1489
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/487761/sub",
+              "skip_data": {
+                "intro": [
+                  27,
+                  118
+                ],
+                "outro": [
+                  1395,
+                  1489
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853269555
+        }
+      }
+    },
     "59644": {
       "show_id": 8156,
       "slug": "a-wild-last-boss-appeared-axq5x",
@@ -526626,6 +528752,83 @@
         "sub": 7,
         "dub": 0,
         "total": 7
+      }
+    },
+    "61156": {
+      "show_id": 11099,
+      "slug": "the-idolm-ster-million-live-itsuka-mannaka-de-f8866",
+      "title": "The iDOLM@STER Million Live! Itsuka, Mannaka de",
+      "jp_title": "The iDOLM@STER Million Live! Itsuka, Mannaka de",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 61156,
+      "episodes": {
+        "sub": 1,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/the-idolm-ster-million-live-itsuka-mannaka-de-f8866/ep-{ep}",
+      "episode_counts": {
+        "sub": 1,
+        "dub": 0,
+        "total": 1
+      },
+      "episodes_cache": {
+        "sub_1": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/267302/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/267302/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/267302/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/267302/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853265524
+        }
       }
     },
     "61159": {
@@ -531454,6 +533657,83 @@
         "sub": 25,
         "dub": 0,
         "total": 25
+      }
+    },
+    "62958": {
+      "show_id": 11122,
+      "slug": "rakshasa-street-5-16486",
+      "title": "Rakshasa Street 5",
+      "jp_title": "Rakshasa Street 5",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 62958,
+      "episodes": {
+        "sub": 3,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/rakshasa-street-5-16486/ep-{ep}",
+      "episode_counts": {
+        "sub": 3,
+        "dub": 0,
+        "total": 3
+      },
+      "episodes_cache": {
+        "sub_3": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/228638/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/228638/sub",
+              "skip_data": {
+                "intro": [
+                  162,
+                  241
+                ],
+                "outro": [
+                  1057,
+                  1167
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/228638/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  162,
+                  241
+                ],
+                "outro": [
+                  1057,
+                  1167
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/228638/sub",
+              "skip_data": {
+                "intro": [
+                  162,
+                  241
+                ],
+                "outro": [
+                  1057,
+                  1167
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853270536
+        }
       }
     },
     "62964": {
@@ -548359,5 +550639,546 @@
   },
   "anikoto_embed_ids": {
     "16498:sub:2": 3304
+  },
+  "by_show_id": {
+    "10125": {
+      "show_id": 10125,
+      "slug": "huowang-34276",
+      "title": "Huowang",
+      "jp_title": "Huowang",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 59637,
+      "episodes": {
+        "sub": 4,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/huowang-34276/ep-{ep}",
+      "episode_counts": {
+        "sub": 4,
+        "dub": 0,
+        "total": 4
+      },
+      "episodes_cache": {
+        "sub_4": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/487761/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/487761/sub",
+              "skip_data": {
+                "intro": [
+                  27,
+                  118
+                ],
+                "outro": [
+                  1395,
+                  1489
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/487761/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  27,
+                  118
+                ],
+                "outro": [
+                  1395,
+                  1489
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/487761/sub",
+              "skip_data": {
+                "intro": [
+                  27,
+                  118
+                ],
+                "outro": [
+                  1395,
+                  1489
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853269555
+        }
+      }
+    },
+    "11067": {
+      "show_id": 11067,
+      "slug": "toward-the-terra-tv-specials-dd14b",
+      "title": "Toward the Terra (TV) Specials",
+      "jp_title": "Toward the Terra (TV) Specials",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 5037,
+      "episodes": {
+        "sub": 2,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/toward-the-terra-tv-specials-dd14b/ep-{ep}",
+      "episode_counts": {
+        "sub": 2,
+        "dub": 0,
+        "total": 2
+      },
+      "episodes_cache": {
+        "sub_2": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/440540/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/440540/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/440540/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/440540/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853266583
+        }
+      }
+    },
+    "11099": {
+      "show_id": 11099,
+      "slug": "the-idolm-ster-million-live-itsuka-mannaka-de-f8866",
+      "title": "The iDOLM@STER Million Live! Itsuka, Mannaka de",
+      "jp_title": "The iDOLM@STER Million Live! Itsuka, Mannaka de",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 61156,
+      "episodes": {
+        "sub": 1,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/the-idolm-ster-million-live-itsuka-mannaka-de-f8866/ep-{ep}",
+      "episode_counts": {
+        "sub": 1,
+        "dub": 0,
+        "total": 1
+      },
+      "episodes_cache": {
+        "sub_1": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/267302/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/267302/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/267302/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/267302/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853265524
+        }
+      }
+    },
+    "11122": {
+      "show_id": 11122,
+      "slug": "rakshasa-street-5-16486",
+      "title": "Rakshasa Street 5",
+      "jp_title": "Rakshasa Street 5",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 62958,
+      "episodes": {
+        "sub": 3,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/rakshasa-street-5-16486/ep-{ep}",
+      "episode_counts": {
+        "sub": 3,
+        "dub": 0,
+        "total": 3
+      },
+      "episodes_cache": {
+        "sub_3": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/228638/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/228638/sub",
+              "skip_data": {
+                "intro": [
+                  162,
+                  241
+                ],
+                "outro": [
+                  1057,
+                  1167
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/228638/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  162,
+                  241
+                ],
+                "outro": [
+                  1057,
+                  1167
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/228638/sub",
+              "skip_data": {
+                "intro": [
+                  162,
+                  241
+                ],
+                "outro": [
+                  1057,
+                  1167
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853270536
+        }
+      }
+    },
+    "11173": {
+      "show_id": 11173,
+      "slug": "kill-la-kill-goodbye-again-bd81d",
+      "title": "Kill la Kill: GOODBYE AGAIN",
+      "jp_title": "Kill la Kill: GOODBYE AGAIN",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 21659,
+      "episodes": {
+        "sub": 1,
+        "dub": 1,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/kill-la-kill-goodbye-again-bd81d/ep-{ep}",
+      "episode_counts": {
+        "sub": 1,
+        "dub": 1,
+        "total": 1
+      },
+      "episodes_cache": {
+        "sub_1": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/506035/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/506035/sub",
+              "skip_data": {
+                "intro": [
+                  180,
+                  270
+                ],
+                "outro": [
+                  1548,
+                  1638
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/506035/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  180,
+                  270
+                ],
+                "outro": [
+                  1548,
+                  1638
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/506035/sub",
+              "skip_data": {
+                "intro": [
+                  180,
+                  270
+                ],
+                "outro": [
+                  1548,
+                  1638
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797853251863
+        }
+      }
+    },
+    "11194": {
+      "show_id": 11194,
+      "slug": "tokyo-ghetto-01d26",
+      "title": "Tokyo Ghetto",
+      "jp_title": "Tokyo Ghetto",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": null,
+      "episodes": {
+        "sub": 1,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/tokyo-ghetto-01d26/ep-{ep}",
+      "episode_counts": {
+        "sub": 1,
+        "dub": 0,
+        "total": 1
+      },
+      "episodes_cache": {
+        "sub_1": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/680724/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/680724/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/680724/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/680724/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797874857079
+        }
+      }
+    },
+    "11263": {
+      "show_id": 11263,
+      "slug": "usagi-no-mofy-69828",
+      "title": "Usagi no Mofy",
+      "jp_title": "Usagi no Mofy",
+      "type": "TV",
+      "anilist_id": null,
+      "mal_id": 21713,
+      "episodes": {
+        "sub": 10,
+        "dub": 0,
+        "total": null
+      },
+      "watch_url": "https://anikototv.bz/watch/usagi-no-mofy-69828/ep-{ep}",
+      "episode_counts": {
+        "sub": 10,
+        "dub": 0,
+        "total": 10
+      },
+      "episodes_cache": {
+        "sub_10": {
+          "embed_url": "https://megaplay.buzz/stream/s-2/793993/sub",
+          "servers": [
+            {
+              "name": "Vidstream-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/793993/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "HD-2",
+              "type": "sub",
+              "url": "https://megaplay.buzz/stream/s-2/793993/sub?s=bcdn",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "name": "Vidstream-1",
+              "type": "sub",
+              "url": "https://megaplay.buzz/videojs/stream/s-2/793993/sub",
+              "skip_data": {
+                "intro": [
+                  0,
+                  0
+                ],
+                "outro": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Referer": "https://megaplay.buzz/"
+          },
+          "cached_at": 1797874852151
+        }
+      }
+    }
   }
 }

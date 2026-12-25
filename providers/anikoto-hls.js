@@ -1,5 +1,7 @@
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
+import { getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
 
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const ref = "https://megaplay.buzz/";
 const misses = new Map();
 const active = new Map();
@@ -15,9 +17,45 @@ export function embedId(url, audio) {
   return match?.[2] === audio ? Number(match[1]) : null;
 }
 
+export async function fetchWithCfFallback(url, options = {}) {
+  const headers = { "User-Agent": UA, ...options.headers };
+  const response = await fetch(url, { ...options, headers });
+  const target = String(url);
+  if (!/^https?:/i.test(target)) return response;
+  const ct = (response.headers?.get?.("content-type") || "").toLowerCase();
+  const isBlocked = response.status === 403 || response.status >= 500 || (response.ok && /html/i.test(ct) && /\.m3u8/i.test(target));
+  if (!isBlocked) return response;
+
+  const hdrObj = { ...headers };
+  try {
+    const host = new URL(target).hostname.toLowerCase();
+    if (host.includes("nexabloom") || host.includes("hianimes") || host.includes("megacloud") || host.includes("rapid-cloud")) {
+      hdrObj.Referer = "https://hianimes.re/";
+      hdrObj.Origin = "https://hianimes.re";
+    }
+  } catch {}
+
+  const wreq = await getWreqFetch().catch(() => null);
+  if (wreq) {
+    try {
+      const wRes = await wreq(target, { method: options.method || "GET", headers: hdrObj, redirect: "follow" });
+      const wCt = (wRes.headers?.get?.("content-type") || "").toLowerCase();
+      if (wRes.ok && !/html/i.test(wCt)) return wRes;
+    } catch {}
+  }
+
+  try {
+    const rRes = await fetchViaCfRelay(target, options.method || "GET", hdrObj.Referer || hdrObj.referer || "", UA);
+    const rCt = (rRes?.headers?.get?.("content-type") || "").toLowerCase();
+    if (rRes && rRes.ok && !/html/i.test(rCt)) return rRes;
+  } catch {}
+
+  return response;
+}
+
 export async function validatePlaylist(url, referer, signal) {
   const timeout = AbortSignal.timeout(5000);
-  const response = await fetch(url, { headers: { Referer: referer },
+  const response = await fetchWithCfFallback(url, { headers: { Referer: referer },
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
   if (!response.ok || /html|json/i.test(response.headers.get("content-type") || "")) {
     await response.body?.cancel();
@@ -33,7 +71,7 @@ export async function validatePlaylist(url, referer, signal) {
 async function probe(link, signal) {
   const details = await extractMegaPlayDetails(link, {
     cacheScripts: true,
-    fetchImpl: (url, options) => fetch(url, { ...options,
+    fetchImpl: (url, options) => fetchWithCfFallback(url, { ...options,
       signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) })
   });
   const source = await Promise.any(details.sources.map(async item => {

@@ -1,0 +1,7 @@
+data/views.db
+data/views.db-*
+data/views.json
+.local-backups/
+
+data/episodes.db
+data/episodes.db-*

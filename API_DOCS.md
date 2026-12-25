@@ -29,7 +29,7 @@
 ### Infinite Recent Episodes
 | Method | Endpoint | Query Params | Sources | CDN Cache |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/v2/api/anime/recent` (`/api/recent`) | `page=1`, `per_page=12` | AniPM + ReAnime + Gotaku + Batch AniList GraphQL | `1800s` (30m) |
+| `GET` | `/v2/api/anime/recent` (`/api/recent`) | `page=1`, `per_page=12` | AniPM + ReAnime + Batch AniList GraphQL | `300s` |
 
 **Response Shape:**
 ```json
@@ -54,12 +54,20 @@
   "has_next_page": true,
   "last_page": 20
 }
+
 ```
 
+Recent releases refresh on demand after 5 minutes. A bounded in-memory feed retains up to 2500 entries until restart. Episode lists and cards use Smart Cache (CACHE_ENABLED=true). No episode database or recent polling is required. Keep the data directory mounted for views and provider catalogs.
+
 ### Search, Schedule & Random
+
+Unfiltered title searches use AniList, AniPM Partner and ReAnime concurrently. Default and relevance searches rank exact titles first. Filtered searches and browse use AniList. Search and Recent totals include a one-item lookahead when more upstream pages are available. Empty searches cache for at most 60 seconds. Provider outages return 503 when no usable response is available.
+
+Set `ANIMESCHEDULE_TOKEN` on the server to use AnimeSchedule v3 UTC timetable times for matched SUB/DUB entries and smart expiry. Existing providers supply the list and IDs. Unmatched entries and upstream failures keep the existing times. Weekly lookups are shared for 15 minutes.
+
 | Method | Endpoint | Query Params | CDN Cache |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/v2/api/anime/search` (`/api/search`) | `query`, `page`, `per_page`, `sort`, `season`, `year`, `status`, `genres`, `format`, `tags`, `country`, `source` | `300s` (5m) |
+| `GET` | `/v2/api/anime/search` (`/api/search`) | `query`, `page`, `per_page`, `sort`, `season`, `year`, `status`, `genres`, `format`, `tags`, `country`, `source` | Title 30m, browse 5m |
 | `GET` | `/v2/api/anime/schedule` (`/api/schedule`) | `date=YYYY-MM-DD` (optional, defaults to today UTC) | `900s` (15m) |
 | `GET` | `/v2/api/anime/random` (`/api/random`) | — | `no-store` |
 
@@ -80,23 +88,23 @@
 ```text
 GET /v2/api/anime/info/:id    (alias: /api/anime/:id)
 ```
-- **Data:** Full AniList metadata, clean `seasons` list, `characters`, `recommendations`, `relations`, plus TMDB/Gotaku `backdrop_url` fallback when `bannerImage` is missing.
-- **CDN Cache:** `FINISHED` = **30 days (`2592000s`)** | `RELEASING` = **1 hour (`3600s`)** clamped to `nextAiringEpisode.timeUntilAiring`.
+- **Data:** Full AniList metadata, clean `seasons` list, `characters`, `recommendations`, `relations`, plus cover image fallback when `bannerImage` is missing.
+- Finished info has a 30-day edge limit. Ongoing info uses up to one hour. AniPM fallback responses use 60 seconds.
 
 ### Multi-Source Episode List
 ```text
 GET /v2/api/anime/eps/:id     (alias: /api/anime/:id/episodes)
 ```
-- **Data:** Merges **AniList + AniZip + AniPM + ReAnime/TMDB `w780`** for fastest episode updates, HD stills, descriptions, `sub`/`dub` flags, and `isFiller`/`isRecap` tags.
-- **CDN Cache:** `FINISHED` = **30 days (`2592000s`)** | `RELEASING` = **1 hour (`3600s`)** clamped to `nextAiringEpisode.timeUntilAiring` (5m right after airing).
+- Combines AniPM Partner, AniPM, ReAnime, mapped AniYan chapters and AniZip/TMDB. AniList is a fallback.
+- Complete finished lists use up to 30 days. Ongoing lists use schedule-based expiry from 60 seconds to 24 hours, capped by the remaining time until airing. Missing schedules use 5 minutes. The CDN receives the remaining lifetime. Browser caching is capped at 30 seconds. Embedded views and audio flags can lag behind their separate endpoints.
 
 ### Sub / Dub Availability Check
 ```text
 GET /v2/api/anime/audio/:id         (alias: /v2/api/anime/subdub/:id)
 GET /v2/api/anime/audio/:id/:ep     (alias: /v2/api/anime/subdub/:id/:ep)
 ```
-- **Sources:** Checks **AniPM + ReAnime + Gotaku** in parallel.
-- **CDN Cache:** `FINISHED` = **30 days (`2592000s`)** | `RELEASING` = **5 minutes (`300s`)**.
+- **Sources:** Checks **AniPM + ReAnime** in parallel.
+- Positive finished audio results have a 7-day edge limit. Ongoing results follow SUB and DUB airing times with a 5-minute fallback. Empty availability uses no-store.
 
 **Episode Response Example:**
 ```json
@@ -107,8 +115,7 @@ GET /v2/api/anime/audio/:id/:ep     (alias: /v2/api/anime/subdub/:id/:ep)
   "dub": true,
   "sources": {
     "anipm": { "sub": true, "dub": true },
-    "reanime": { "sub": true, "dub": true },
-    "gotaku": { "sub": true, "dub": true }
+    "reanime": { "sub": true, "dub": true }
   }
 }
 ```
@@ -170,7 +177,7 @@ GET /api/proxy/subtitle?url=...
 ## 6. Direct Provider Routes (Legacy / Internal)
 - `GET /map/:id` — ID mapping (`anilist`, `mal`, `kitsu`, `anidb`)
 - `GET /episodes/:id` & `/episodes/:providers/:id` — Per-provider episode mappings
-- `GET /watch/:provider/:id/:audio/:provider-:ep` — Raw provider watch JSON (`reanime`, `aniyan`, `animegg`, `aniwaves`, `anipmbeta`, `gotaku`, etc.)
+- `GET /watch/:provider/:id/:audio/:provider-:ep` — Raw provider watch JSON (`reanime`, `aniyan`, `animegg`, `aniwaves`, `anipmbeta`, etc.)
 - `GET /stream/:provider/:id/:audio/:ep` — Raw `.m3u8` playlist (`reanime`, `aniyan`, `aniwaves`, `anipmbeta`)
 
 ---
@@ -231,3 +238,7 @@ Run `node scripts/aniyan.test.js` for offline mapping and database tests.
 2. Use **Node.js 22.5+** on VPS so `node:sqlite` powers `data/views.db` (otherwise falls back to `data/views.json`).
 3. Deploy `proxy/_worker.js` to Cloudflare Workers and purge `/proxy` cache once.
 4. Keep User/Auth/D1 endpoints (`Auth`, `History`, `Watchlist`, `Threads`, `Reactions`, `Notifications`) on `animetsu-v2.1` Cloudflare Pages.
+
+### Manual Anikoto sync
+
+POST /sync/anikoto requires Authorization Bearer with the server-only ANIKOTO_SYNC_TOKEN. Leaving it blank disables manual sync. The six-hour job remains enabled. Concurrent calls in one process share a run.

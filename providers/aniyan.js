@@ -1,5 +1,6 @@
 import { catalog, aniyanData, failure } from "../core/aniyan-catalog.js";
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
+import { fetchWithCfFallback, validatePlaylist } from "./anikoto-hls.js";
 import { signProxyUrl } from "../proxy/_worker.js";
 
 const ref = "https://megaplay.buzz/";
@@ -46,13 +47,11 @@ async function downloads(row, audio, episode, ep) {
 async function extract(server, signal) {
   const details = await extractMegaPlayDetails(server.link, {
     cacheScripts: true,
-    fetchImpl: (url, options) => fetch(url, { ...options,
+    fetchImpl: (url, options) => fetchWithCfFallback(url, { ...options,
       signal: AbortSignal.any([signal, AbortSignal.timeout(9000)]) })
   });
   const source = await Promise.any(details.sources.map(async source => {
-    const r = await fetch(source.url, { headers: { Referer: ref },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]) });
-    if (!r.ok || !(await r.text()).trimStart().startsWith("#EXTM3U")) throw Error("Invalid HLS");
+    await validatePlaylist(source.url, ref, signal);
     return source;
   }));
   const subtitles = details.tracks.filter(t => t?.file && t.kind !== "thumbnails").map(t => ({
