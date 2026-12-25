@@ -322,6 +322,43 @@ async function fetchReanimeAnime(anilistId, title) {
   return fetchMetaJson(`https://reanime.bz/api/v1/anime/${encodeURIComponent(hit.anime_id)}`, 4500);
 }
 
+async function fetchMalUserRecs(malId) {
+  try {
+    const r = await fetch(`https://myanimelist.net/anime/${malId}/_/userrecs`, {
+      headers: { "User-Agent": UA, Accept: "text/html,*/*" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!r.ok) return [];
+    const html = await r.text();
+    const blocks = html.split(/class="borderClass"/g).slice(1, 25);
+    const seen = new Set();
+    const out = [];
+    for (const b of blocks) {
+      const m = b.match(/href="https:\/\/myanimelist\.net\/anime\/(\d+)\/[^"]*"[^>]*>\s*<strong>([^<]+)<\/strong>/);
+      if (!m) continue;
+      const recMalId = Number(m[1]);
+      if (!recMalId || recMalId === malId || seen.has(recMalId)) continue;
+      seen.add(recMalId);
+      const imgMatch = b.match(/data-src="([^"]+)"|src="(https:\/\/cdn\.myanimelist\.net\/images\/anime\/[^"]+)"/);
+      const img = (imgMatch?.[1] || imgMatch?.[2] || "").replace("/r/50x70/", "/").replace(/&amp;/g, "&");
+      const title = m[2].trim().replace(/&amp;/g, "&").replace(/&#0?39;/g, "'").replace(/&quot;/g, '"');
+      out.push({
+        id: String(recMalId),
+        mal_id: recMalId,
+        type: "anime",
+        title: { english: title, romaji: title, native: "" },
+        img,
+        poster: img,
+        cover_image: { extraLarge: img, large: img, medium: img, small: img },
+      });
+      if (out.length >= 10) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 async function enrichFallbackInfo(anilistId, m, baseInfo) {
   const title = m.title?.english || m.title?.romaji || "";
   const reanimePromise = fetchReanimeAnime(anilistId, title);
@@ -337,9 +374,9 @@ async function enrichFallbackInfo(anilistId, m, baseInfo) {
   const needJikanFull = !reanime;
   const [jikanRecs, jikanFull, jikanChars] = malId
     ? await Promise.all([
-        fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/recommendations`, 4500),
-        needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/full`, 4500) : Promise.resolve(null),
-        needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/characters`, 4500) : Promise.resolve(null),
+        fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/recommendations`, 2500),
+        needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/full`, 3500) : Promise.resolve(null),
+        needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/characters`, 3500) : Promise.resolve(null),
       ])
     : [null, null, null];
 
@@ -416,7 +453,7 @@ async function enrichFallbackInfo(anilistId, m, baseInfo) {
     }
   }
 
-  if (Array.isArray(jikanRecs?.data)) {
+  if (Array.isArray(jikanRecs?.data) && jikanRecs.data.length) {
     baseInfo.recommendations = jikanRecs.data.slice(0, 10).map((r) => {
       const e = r?.entry;
       if (!e?.mal_id) return null;
@@ -431,6 +468,8 @@ async function enrichFallbackInfo(anilistId, m, baseInfo) {
         cover_image: { extraLarge: img, large: img, medium: img, small: img },
       };
     }).filter(Boolean);
+  } else if (malId) {
+    baseInfo.recommendations = await fetchMalUserRecs(malId);
   }
 }
 
