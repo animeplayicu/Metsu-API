@@ -359,7 +359,13 @@ function detectDefaultHeaders(targetUrl) {
       origin: "https://anikototv.to",
     };
   }
-  if (host.includes("megaplay") || host.includes("megacloud") || host.includes("rapid-cloud") || host.includes("hianimes") || host.includes("nexabloom")) {
+  if (host.includes("megaplay") || host.includes("nexabloom")) {
+    return {
+      referer: "https://megaplay.buzz/",
+      origin: "",
+    };
+  }
+  if (host.includes("megacloud") || host.includes("rapid-cloud") || host.includes("hianimes")) {
     return {
       referer: "https://hianimes.re/",
       origin: "https://hianimes.re",
@@ -875,6 +881,8 @@ async function handleRequest(request, env = {}, ctx = null) {
     hostLow.includes("cometcdn") ||
     hostLow.includes("polarcdn") ||
     hostLow.includes("ignitecdn") ||
+    hostLow.includes("nexabloom") ||
+    hostLow.includes("megaplay") ||
     hostLow === "fli.cx" ||
     hostLow.endsWith(".fli.cx");
 

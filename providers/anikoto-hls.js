@@ -27,18 +27,14 @@ export async function fetchWithCfFallback(url, options = {}) {
   if (!isBlocked) return response;
 
   const hdrObj = { ...headers };
-  try {
-    const host = new URL(target).hostname.toLowerCase();
-    if (host.includes("nexabloom") || host.includes("hianimes") || host.includes("megacloud") || host.includes("rapid-cloud")) {
-      hdrObj.Referer = "https://hianimes.re/";
-      hdrObj.Origin = "https://hianimes.re";
-    }
-  } catch {}
+  const wreqHdrs = { ...headers };
+  delete wreqHdrs["User-Agent"];
+  delete wreqHdrs["user-agent"];
 
   const wreq = await getWreqFetch().catch(() => null);
   if (wreq) {
     try {
-      const wRes = await wreq(target, { method: options.method || "GET", headers: hdrObj, redirect: "follow" });
+      const wRes = await wreq(target, { method: options.method || "GET", headers: wreqHdrs, redirect: "follow" });
       const wCt = (wRes.headers?.get?.("content-type") || "").toLowerCase();
       if (wRes.ok && !/html/i.test(wCt)) return wRes;
     } catch {}
