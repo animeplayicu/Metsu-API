@@ -1,5 +1,5 @@
 import { masterVariants } from "./hls-variants.js";
-import { decryptGotakuPlaylist, decryptGotakuSegmentPrefix } from "../core/gotaku-crypto.js";
+import { decryptGotakuPlaylist, decryptGotakuSegmentPrefix } from "./gotaku-crypto.js";
 
 /**
  * Cloudflare Pages & Workers Universal M3U8 / HLS Stream Proxy
