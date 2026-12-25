@@ -187,7 +187,7 @@ const FLIX_SEGMENT_XOR_KEY = new Uint8Array([
 ]);
 
 let _wreqFetch = null;
-async function getWreqFetch() {
+export async function getWreqFetch() {
   if (_wreqFetch !== null) return _wreqFetch;
   if (typeof caches !== "undefined") {
     _wreqFetch = false;
@@ -208,7 +208,7 @@ const redirectCache = new Map();
 // Short cooldown cache for hosts blocked by origin VPS IP (e.g. fernbucket / lostdreamland -> CF relay)
 const relayCooldownCache = new Map();
 
-async function fetchViaCfRelay(targetHref, method, referer, userAgent, range, env) {
+export async function fetchViaCfRelay(targetHref, method, referer, userAgent, range, env) {
   const relayBase = (env?.CF_PROXY_RELAY || (typeof process !== "undefined" ? process.env?.CF_PROXY_RELAY : "") || "").trim();
   if (!relayBase) return null;
   const relayUrl = new URL(relayBase);
@@ -872,7 +872,11 @@ async function handleRequest(request, env = {}, ctx = null) {
   const isBlockedFlixCdn =
     hostLow.includes("fernbucket") ||
     hostLow.includes("lostdreamland") ||
-    hostLow.includes("cometcdn");
+    hostLow.includes("cometcdn") ||
+    hostLow.includes("polarcdn") ||
+    hostLow.includes("ignitecdn") ||
+    hostLow === "fli.cx" ||
+    hostLow.endsWith(".fli.cx");
 
   // Fast-path for cached 302 redirects (e.g. AnimeGG -> vidcache storage origins)
   const fastPathTarget = redirectCache.get(targetUrl.href);
