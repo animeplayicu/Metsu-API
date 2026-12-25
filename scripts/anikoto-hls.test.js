@@ -43,14 +43,14 @@ test("verified episode ID follows direct misses, then website; refresh ignores m
 
 test("HLS validation rejects HTML, empty playlists and HTTP errors", async t => {
   const fixture = ["<html>blocked", "#EXTM3U", null,
-    "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000\nchild.m3u8", "#EXTM3U\n#EXTINF:2,\nchunk.ts"];
+    "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000\nchild.m3u8", "#EXTM3U\n#EXTINF:2,\nchunk.ts", "#EXTM3U\n#EXTINF:2,\nchunk.ts"];
   t.mock.method(globalThis, "fetch", async () => {
     const text = fixture.shift();
-    return new Response(text, { status: text ? 200 : 403 });
+    return new Response(text, { status: text ? 200 : 404 });
   });
-  for (let i = 0; i < 3; i++) await assert.rejects(validatePlaylist("test", "ref"));
-  await validatePlaylist("test", "ref");
-  await validatePlaylist("test", "ref");
+  for (let i = 0; i < 3; i++) await assert.rejects(validatePlaylist("https://example.org/master", "ref"));
+  await validatePlaylist("https://example.org/master", "ref");
+  await validatePlaylist("https://example.org/master", "ref");
 });
 
 test("simultaneous requests share work, expired streams refresh and errors are not cached", async t => {
@@ -65,4 +65,21 @@ test("simultaneous requests share work, expired streams refresh and errors are n
   assert.equal((await run()).stream_url, "url-2");
   now += 31000;
   assert.equal((await run()).stream_url, "url-3");
+});
+
+test("shared master uses redirect base, skips broken variant and rejects empty media", async t => {
+  const calls = [];
+  const url = "https://example.org/master";
+  const signal = new AbortController().signal;
+  t.mock.method(globalThis, "fetch", async path => {
+    calls.push(path);
+    if (path !== url) return new Response(calls.length === 3 ? "#EXTM3U\n#EXTINF:2,\ns.ts" : "#EXTM3U");
+    const r = new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=10\na\n#EXT-X-STREAM-INF:BANDWIDTH=20\nb");
+    Object.defineProperty(r, "url", { value: url + "/index" });
+    return r;
+  });
+  const run = () => validatePlaylist(url, "ref", signal);
+  await Promise.all([run(), run()]);
+  assert.deepEqual(calls, [url, url + "/a", url + "/b"]);
+  await assert.rejects(run(), /Invalid HLS/);
 });

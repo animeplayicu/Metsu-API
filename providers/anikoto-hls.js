@@ -1,6 +1,6 @@
 import { providerGet, failureSummary } from "../core/provider-request.js";
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
-import { getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
+import { getWreqFetch, fetchViaCfRelay, isTargetUrlSafe } from "../proxy/_worker.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const ref = "https://megaplay.buzz/";
@@ -52,19 +52,53 @@ export async function fetchWithCfFallback(url, options = {}) {
   return response;
 }
 
-export async function validatePlaylist(url, referer, signal) {
-  const timeout = AbortSignal.timeout(5000);
-  const response = await fetchWithCfFallback(url, { headers: { Referer: referer },
-    signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
-  if (!response.ok || /html|json/i.test(response.headers.get("content-type") || "")) {
+async function checkPlaylist(url, referer, signal, child = false) {
+  if (!isTargetUrlSafe(url)) throw Error("Invalid HLS URL");
+  const start = Date.now();
+  const response = await fetchWithCfFallback(url, { headers: { Referer: referer }, signal });
+  const type = response.headers.get("content-type") || "";
+  const base = response.url || url;
+  if (!response.ok || /html|json/i.test(type)) {
     await response.body?.cancel();
-    throw Error("HLS HTTP " + response.status);
+    const stage = child ? "media" : "entry";
+    console.warn("[hls-check]", stage, new URL(base).hostname, response.status,
+      type.split(";")[0].slice(0, 60), Date.now() - start, "ms");
+    throw Error(response.ok ? "Invalid HLS content" : "HLS HTTP " + response.status);
   }
-  const body = (await response.text()).trim();
-  if (!body.startsWith("#EXTM3U") || !/^#EXT(?:INF:|-X-STREAM-INF:)/m.test(body) ||
-      !body.split(/\r?\n/).some(line => line.trim() && !line.trim().startsWith("#"))) {
-    throw Error("Invalid HLS playlist");
+  const lines = (await response.text()).trim().split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  if (lines[0] !== "#EXTM3U") throw Error("Invalid HLS playlist");
+  const variants = new Set();
+  let segment = false;
+  for (const [i, line] of lines.entries()) {
+    if (line.startsWith("#EXTINF:")) segment = true;
+    if (segment && !line.startsWith("#")) return;
+    if (child || !line.startsWith("#EXT-X-STREAM-INF:")) continue;
+    const path = lines[i + 1];
+    if (!path || path.startsWith("#") || !URL.canParse(path, base)) continue;
+    const target = new URL(path, base).href;
+    if (target !== base && isTargetUrlSafe(target)) variants.add(target);
   }
+  let last;
+  for (const target of [...variants].slice(0, 2)) {
+    signal.throwIfAborted();
+    try { return await checkPlaylist(target, referer, signal, true); }
+    catch (error) { last = error; }
+  }
+  throw last || Error("Invalid HLS playlist");
+}
+
+const checksBySignal = new WeakMap();
+export function validatePlaylist(url, referer, signal) {
+  const timeout = AbortSignal.timeout(5000);
+  if (!signal) return checkPlaylist(url, referer, timeout);
+  if (!checksBySignal.has(signal)) checksBySignal.set(signal, new Map());
+  const checks = checksBySignal.get(signal);
+  const key = JSON.stringify([url, referer]);
+  if (!checks.has(key)) {
+    checks.set(key, checkPlaylist(url, referer, AbortSignal.any([timeout, signal]))
+      .finally(() => checks.delete(key)));
+  }
+  return checks.get(key);
 }
 
 async function probe(link, signal) {

@@ -142,7 +142,7 @@ function isPrivateOrBlockedHost(hostname) {
   return false;
 }
 
-function isTargetUrlSafe(urlStr) {
+export function isTargetUrlSafe(urlStr) {
   try {
     const parsed = new URL(urlStr);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;

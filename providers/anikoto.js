@@ -855,8 +855,9 @@ async function scrapeWatch(anilistId, audio, epNum, ctx) {
   const checks = new Map();
   const valid = await Promise.all(streams.map(async s => {
     if (s.type !== "hls") return true;
-    if (!checks.has(s.url)) checks.set(s.url, validatePlaylist(s.url, s.referer).then(() => true, () => false));
-    return checks.get(s.url);
+    const key = JSON.stringify([s.url, s.referer]);
+    if (!checks.has(key)) checks.set(key, validatePlaylist(s.url, s.referer).then(() => true, () => false));
+    return checks.get(key);
   }));
   for (let i = streams.length - 1; i >= 0; i--) if (!valid[i]) streams.splice(i, 1);
   streams.sort((left, right) => streamRank(left) - streamRank(right));
