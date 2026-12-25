@@ -1,3 +1,5 @@
+import { getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
+
 const SITE = "https://fli.cx";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
@@ -19,13 +21,28 @@ function buildProxiedUrl(targetUrl) {
 async function fetchFlicxSources(anilistId, ep, audio) {
   const dubParam = audio === "dub" ? "&dub=1" : "";
   const apiUrl = `${SITE}/api/sources/anime/${anilistId}?e=${ep}${dubParam}`;
-  const res = await fetch(apiUrl, {
-    headers: {
-      "User-Agent": UA,
-      Referer: `${SITE}/watch/anime/${anilistId}/${ep}`,
-      Origin: SITE,
-    },
-  });
+  const reqHeaders = {
+    "User-Agent": UA,
+    Referer: `${SITE}/watch/anime/${anilistId}/${ep}`,
+    Origin: SITE,
+  };
+  let res = await fetch(apiUrl, { headers: reqHeaders });
+
+  if (res.status === 403 || res.status >= 500) {
+    const wreq = await getWreqFetch().catch(() => null);
+    if (wreq) {
+      try {
+        const wRes = await wreq(apiUrl, { method: "GET", headers: reqHeaders, redirect: "follow" });
+        if (wRes.ok) res = wRes;
+      } catch {}
+    }
+    if (!res.ok) {
+      try {
+        const rRes = await fetchViaCfRelay(apiUrl, "GET", reqHeaders.Referer, UA);
+        if (rRes && rRes.ok) res = rRes;
+      } catch {}
+    }
+  }
 
   if (!res.ok) {
     return { error: `fli.cx returned HTTP ${res.status}`, status: 502 };

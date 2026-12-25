@@ -1,14 +1,34 @@
 import { getMedia } from "./anilist.js";
 import { readCatalog, updateCatalog } from "./anikoto-store.js";
+import { getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
+
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
 const loading = new Map();
 const checked = new Map();
 export const failure = (status, message) => Object.assign(new Error(message), { status });
 
 export async function aniyanData(path) {
-  const r = await fetch("https://aniyan.to/data/" + path, {
-    headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000)
+  const targetUrl = "https://aniyan.to/data/" + path;
+  const reqHeaders = { "User-Agent": UA, Accept: "application/json", Referer: "https://aniyan.to/" };
+  let r = await fetch(targetUrl, {
+    headers: reqHeaders, signal: AbortSignal.timeout(10000)
   });
+  if (r.status === 403 || r.status >= 500) {
+    const wreq = await getWreqFetch().catch(() => null);
+    if (wreq) {
+      try {
+        const wRes = await wreq(targetUrl, { method: "GET", headers: reqHeaders, redirect: "follow" });
+        if (wRes.ok || wRes.status === 404) r = wRes;
+      } catch {}
+    }
+    if (!r.ok && r.status !== 404) {
+      try {
+        const rRes = await fetchViaCfRelay(targetUrl, "GET", "https://aniyan.to/", UA);
+        if (rRes && (rRes.ok || rRes.status === 404)) r = rRes;
+      } catch {}
+    }
+  }
   if (r.status === 404) return null;
   if (!r.ok) throw failure(502, "AniYan HTTP " + r.status);
   return r.json();

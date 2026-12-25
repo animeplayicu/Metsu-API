@@ -301,6 +301,139 @@ function extractCleanSeasons(rootMedia) {
   });
 }
 
+async function fetchMetaJson(url, timeoutMs = 4500) {
+  try {
+    const r = await fetch(url, {
+      headers: { "User-Agent": UA, Accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchReanimeAnime(anilistId, title) {
+  if (!title) return null;
+  const search = await fetchMetaJson(`https://reanime.bz/api/v1/search?q=${encodeURIComponent(title)}&limit=10`, 4000);
+  const hit = (search?.results || []).find((x) => Number(x?.anilist_id) === Number(anilistId));
+  if (!hit?.anime_id) return null;
+  return fetchMetaJson(`https://reanime.bz/api/v1/anime/${encodeURIComponent(hit.anime_id)}`, 4500);
+}
+
+async function enrichFallbackInfo(anilistId, m, baseInfo) {
+  const title = m.title?.english || m.title?.romaji || "";
+  const reanimePromise = fetchReanimeAnime(anilistId, title);
+  let malId = Number(m.idMal) || 0;
+  if (!malId) {
+    const mapRes = await fetchMetaJson(`https://api.ani.zip/mappings?anilist_id=${anilistId}`, 3500);
+    malId = Number(mapRes?.mappings?.mal_id) || 0;
+  }
+
+  const reanime = await reanimePromise;
+  if (!malId && reanime?.mal_id) malId = Number(reanime.mal_id) || 0;
+
+  const needJikanFull = !reanime;
+  const [jikanRecs, jikanFull, jikanChars] = malId
+    ? await Promise.all([
+        fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/recommendations`, 4500),
+        needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/full`, 4500) : Promise.resolve(null),
+        needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/characters`, 4500) : Promise.resolve(null),
+      ])
+    : [null, null, null];
+
+  if (reanime) {
+    const mainStudios = (reanime.studios || []).filter((s) => s.is_main).map((s) => s.name).filter(Boolean);
+    baseInfo.studios = mainStudios.length ? mainStudios : (reanime.studios || []).map((s) => s.name).filter(Boolean);
+    if (reanime.trailer?.id) baseInfo.trailer = reanime.trailer;
+    if (Array.isArray(reanime.tags)) {
+      baseInfo.tags = reanime.tags.filter((t) => !t.is_media_spoiler && t.name).slice(0, 12).map((t) => t.name);
+    }
+    if (Array.isArray(reanime.synonyms) && reanime.synonyms.length) baseInfo.synonyms = reanime.synonyms;
+    if (reanime.duration) baseInfo.duration = reanime.duration;
+    if (reanime.banner_image && (!baseInfo.banner || baseInfo.banner === baseInfo.img)) {
+      baseInfo.banner = reanime.banner_image;
+      baseInfo.banner_image = reanime.banner_image;
+    }
+    if (Array.isArray(reanime.characters)) {
+      baseInfo.characters = reanime.characters.slice(0, 12).map((c) => ({
+        id: c.id || c.character?.id,
+        name: c.name || c.character?.name || "",
+        role: c.role || "SUPPORTING",
+        image: c.image || c.character?.image || "",
+      })).filter((c) => c.name);
+    }
+    if (Array.isArray(reanime.relations)) {
+      baseInfo.relations = reanime.relations
+        .filter((r) => !r.type || String(r.type).toUpperCase() === "ANIME")
+        .map((r) => {
+          const aid = Number(r.anilist_id || r.id) || null;
+          return {
+            id: aid ? encodeOgId(aid) : String(r.mal_id || ""),
+            anilist_id: aid,
+            relationType: r.relation_type || r.relationType || "RELATED",
+            format: r.format || "TV",
+            status: r.status || "FINISHED",
+            title: typeof r.title === "object" ? r.title : { english: r.title || "", romaji: r.title || "", native: "" },
+            img: r.cover_image?.extraLarge || r.cover_image?.large || r.cover_image || r.img || "",
+          };
+        });
+    }
+  } else if (jikanFull?.data) {
+    const jd = jikanFull.data;
+    baseInfo.studios = (jd.studios || []).map((s) => s.name).filter(Boolean);
+    if (jd.trailer?.youtube_id) {
+      baseInfo.trailer = {
+        id: jd.trailer.youtube_id,
+        site: "youtube",
+        thumbnail: jd.trailer.images?.maximum_image_url || jd.trailer.images?.large_image_url || `https://i.ytimg.com/vi/${jd.trailer.youtube_id}/hqdefault.jpg`,
+      };
+    }
+    if (Array.isArray(jd.relations)) {
+      baseInfo.relations = jd.relations.flatMap((rel) =>
+        (rel.entry || [])
+          .filter((e) => e.type === "anime")
+          .map((e) => ({
+            id: String(e.mal_id),
+            mal_id: e.mal_id,
+            anilist_id: null,
+            relationType: String(rel.relation || "RELATED").toUpperCase().replace(/\s+/g, "_"),
+            format: "TV",
+            status: "FINISHED",
+            title: { english: e.name, romaji: e.name, native: "" },
+            img: "",
+          }))
+      );
+    }
+    if (Array.isArray(jikanChars?.data)) {
+      baseInfo.characters = jikanChars.data.slice(0, 12).map((c) => ({
+        id: c.character?.mal_id,
+        name: c.character?.name || "",
+        role: String(c.role || "SUPPORTING").toUpperCase(),
+        image: c.character?.images?.jpg?.image_url || c.character?.images?.webp?.image_url || "",
+      })).filter((c) => c.name);
+    }
+  }
+
+  if (Array.isArray(jikanRecs?.data)) {
+    baseInfo.recommendations = jikanRecs.data.slice(0, 10).map((r) => {
+      const e = r?.entry;
+      if (!e?.mal_id) return null;
+      const img = e.images?.jpg?.large_image_url || e.images?.jpg?.image_url || e.images?.webp?.large_image_url || "";
+      return {
+        id: String(e.mal_id),
+        mal_id: Number(e.mal_id),
+        type: "anime",
+        title: { english: e.title, romaji: e.title, native: "" },
+        img,
+        poster: img,
+        cover_image: { extraLarge: img, large: img, medium: img, small: img },
+      };
+    }).filter(Boolean);
+  }
+}
+
 export async function getOgAnimeInfo(anilistId) {
   const id = Number(anilistId);
   if (!Number.isFinite(id) || id <= 0) return { info: null, ttlSec: 60 };
@@ -395,7 +528,10 @@ export async function getOgAnimeInfo(anilistId) {
     ttlSec = Math.max(60, Math.min(Number(m.nextAiringEpisode.timeUntilAiring), ONE_HOUR_SEC));
   }
 
-  if (!data?.Media) ttlSec = 60;
+  if (!data?.Media) {
+    await enrichFallbackInfo(id, m, info).catch(() => {});
+    ttlSec = (info.recommendations.length || info.characters.length) ? 300 : 60;
+  }
   await setAsync(cacheKey, { info, ttlSec }, ttlSec * 1000);
   return { info, ttlSec };
 }

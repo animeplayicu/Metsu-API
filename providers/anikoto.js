@@ -1,5 +1,5 @@
 import { cachedHls, embedId, resolveHls, validatePlaylist } from "./anikoto-hls.js";
-import { signProxyUrl } from "../proxy/_worker.js";
+import { signProxyUrl, getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
 import { readCatalog, updateCatalog } from "../core/anikoto-store.js";
 import { getMedia } from '../core/anilist.js';
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
@@ -28,7 +28,23 @@ function normalize(s) {
 }
 
 async function httpGet(url, headers = {}) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": UA, Accept: "text/html,*/*", ...headers } });
+  const reqHeaders = { "User-Agent": UA, Accept: "text/html,*/*", ...headers };
+  let res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: reqHeaders });
+  if (res.status === 403 || res.status >= 500) {
+    const wreq = await getWreqFetch().catch(() => null);
+    if (wreq) {
+      try {
+        const wRes = await wreq(url, { method: "GET", headers: reqHeaders, redirect: "follow" });
+        if (wRes.ok) res = wRes;
+      } catch {}
+    }
+    if (!res.ok) {
+      try {
+        const rRes = await fetchViaCfRelay(url, "GET", reqHeaders.Referer || `${ANIKOTO}/`, UA);
+        if (rRes && rRes.ok) res = rRes;
+      } catch {}
+    }
+  }
   if (!res.ok) {
     const _raw = await res.text().catch(() => null);
     const _e = new Error(`HTTP ${res.status} fetching ${url}`);
@@ -97,7 +113,7 @@ async function searchAnikoto(query) {
   const searchHtml = await httpGet(`${ANIKOTO}/filter?keyword=${encodeURIComponent(query)}`, { Referer: `${ANIKOTO}/` });
   const candidates = [];
   
-  const re = /<a\s+class="name d-title"\s+href="https:\/\/anikototv\.to\/watch\/([^"/]+)(?:\/ep-\d+)?"[^>]*data-jp="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g;
+  const re = /<a\s+class="name d-title"\s+href="(?:https?:\/\/anikototv\.(?:to|bz))?\/watch\/([^"/]+)(?:\/ep-\d+)?"[^>]*data-jp="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g;
   let m;
   while ((m = re.exec(searchHtml)) !== null) {
     const slug = m[1];
@@ -107,7 +123,7 @@ async function searchAnikoto(query) {
   }
 
   if (!candidates.length) {
-    const reFallback = /<a\s+href="https:\/\/anikototv\.to\/watch\/([^"/]+)(?:\/ep-\d+)?"[^>]*>([\s\S]*?)<\/a>/g;
+    const reFallback = /<a\s+href="(?:https?:\/\/anikototv\.(?:to|bz))?\/watch\/([^"/]+)(?:\/ep-\d+)?"[^>]*>([\s\S]*?)<\/a>/g;
     while ((m = reFallback.exec(searchHtml)) !== null) {
       candidates.push({ slug: m[1], name: m[1], jp: "" });
     }
