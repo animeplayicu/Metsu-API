@@ -1,3 +1,4 @@
+import { limited, observeLimit } from "../core/playback-health.js";
 import { providerGet, failureSummary } from "../core/provider-request.js";
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
 import { getWreqFetch, fetchViaCfRelay, isTargetUrlSafe } from "../proxy/_worker.js";
@@ -54,8 +55,11 @@ export async function fetchWithCfFallback(url, options = {}) {
 
 async function checkPlaylist(url, referer, signal, child = false) {
   if (!isTargetUrlSafe(url)) throw Error("Invalid HLS URL");
+  const host = new URL(url).host;
+  if (limited(host)) throw Error("HLS HTTP 429");
   const start = Date.now();
   const response = await fetchWithCfFallback(url, { headers: { Referer: referer }, signal });
+  observeLimit(host, response);
   const type = response.headers.get("content-type") || "";
   const base = response.url || url;
   if (!response.ok || /html|json/i.test(type)) {

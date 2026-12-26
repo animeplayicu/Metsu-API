@@ -1,3 +1,4 @@
+import { playbackAttempt } from "./playback-health.js";
 import { recentTtl, partnerMedia } from "./episode-sync.js";
 import { getFlixCatalog } from "./flix-catalog.js";
 import aniyanHandler from "../providers/aniyan.js";
@@ -479,12 +480,12 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     if (reqServer !== "auto" && !Object.hasOwn(SERVER_META, reqServer)) {
       return jsonWithHeaders({ error: "Unknown server", sources: [] }, 404, { "Cache-Control": "no-store" });
     }
-    const version = reqServer === "auto" ? "v6" : reqServer === "ree" ? "v4" : "v2";
+    const version = reqServer === "auto" ? "v7" : reqServer === "ree" ? "v4" : "v2";
     const cacheKey = `og:oppai:${version}:${id}:${ep}:${audio}:${reqServer}`;
     const cached = await getAsync(cacheKey);
     const isStalePam = reqServer === "pam" && !String(cached?.data?.sources?.[0]?.url || "").includes("m3u8");
     const isStaleRee = reqServer === "ree" && !String(cached?.data?.sources?.[0]?.url || "").includes("pref_audio=");
-    if (cached && isFresh(cached) && !isStalePam && !isStaleRee && reqServer !== "meg" && !["meg", "aniyan"].includes(cached.data.server)) {
+    if (cached && cached.data?.server !== "bee" && isFresh(cached) && !isStalePam && !isStaleRee && reqServer !== "meg" && !["meg", "aniyan"].includes(cached.data.server)) {
       if (cached.data.server === "ree") return jsonWithHeaders(cached.data, 200, { "Cache-Control": "no-store" });
       return jsonWithHeaders(cached.data, 200, cdnCacheHeaders(600, 300, 300));
     }
@@ -492,9 +493,12 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     for (const key of order) {
       const started = Date.now();
       try {
-        const result = await resolveSingleProvider(key, id, ep, audio, request.url, env);
+        const attempt = playbackAttempt(key, [id, ep, audio, url.origin], reqServer === "auto",
+          () => resolveSingleProvider(key, id, ep, audio, request.url, env));
+        if (attempt === null) continue;
+        const result = await attempt;
         if (result && result.sources?.length) {
-          if (key === "meg" || key === "aniyan") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
+          if ((reqServer === "auto" && key !== order[0]) || key === "bee" || key === "meg" || key === "aniyan") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
           const ttl = key === "ree" ? 60_000 : WATCH_TTL;
           await setAsync(cacheKey, result, ttl);
           if (key === "ree") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });

@@ -1,3 +1,4 @@
+import { limited, observeLimit } from "../core/playback-health.js";
 import { isUpstreamError } from "../proxy/_worker.js";
 import { masterVariants } from "../proxy/hls-variants.js";
 
@@ -15,8 +16,9 @@ export function createStreamCheck(buildPath, proxy, signal, onFallback, context 
     const target = new URL(url.searchParams.get("url"));
     // Refreshed signed query strings can point to newly available media.
     const key = target.href;
-    if (failures.get(key) > Date.now()) return false;
+    if (limited(target.host) || failures.get(key) > Date.now()) return false;
     const response = await proxy(new Request(url, { signal, headers: { Origin: origin } }));
+    if (isUpstreamError(response)) observeLimit(target.host, response);
     const type = response.headers.get("content-type") || "";
     if (!response.ok || /json|html/i.test(type)) {
       if (signal && !signal.aborted) {
