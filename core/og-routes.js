@@ -47,8 +47,8 @@ const SERVER_META = {
   cloud: { id: "cloud",   name: "cloud", tip: "Embed Player, Soft Sub, DL" },
 };
 
-const ORDER_RELEASING = ["ree", "bee", "pam", "sun", "meg", "kite", "cloud"];
-const ORDER_FINISHED  = ["bee", "sun", "pam", "ree", "meg", "kite", "cloud"];
+const ORDER_RELEASING = ["ree", "bee", "pam", "sun", "meg", "cloud"];
+const ORDER_FINISHED  = ["bee", "sun", "pam", "ree", "meg", "cloud"];
 
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
