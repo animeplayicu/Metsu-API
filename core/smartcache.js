@@ -17,7 +17,7 @@ function envInt(name, fallback) {
   return raw !== undefined && raw !== "" && Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-// change CACHE_ENABLED=true in .env and set your upstash credentials to enable caching
+// RAM caching works without Redis. Disk and Redis are optional.
 export const _CACHE_ENABLED = envBool("CACHE_ENABLED", false);
 
 const IS_LOCAL_NODE = (() => {
@@ -119,30 +119,66 @@ if (IS_LOCAL_NODE) {
   };
 }
 
-const MAX_MEM = 800;
-const mem     = new Map();
+// Budget serialized payload size at insertion, not total V8 heap or process RSS.
+const maxEntries = Math.max(1, Math.floor(envInt("CACHE_MAX_ENTRIES", 800)));
+const maxBytes = Math.max(1, Math.floor(envInt("CACHE_MAX_MEMORY_MB", 128) * 1024 * 1024));
+const mem = new Map();
+let usedBytes = 0;
+let nextSweep = 0;
 
-function evict() {
-  if (mem.size <= MAX_MEM) return;
-  const drop = mem.size - MAX_MEM;
-  let   n    = 0;
-  for (const k of mem.keys()) {
-    if (n++ >= drop) break;
-    mem.delete(k);
+export function memoryCacheStats() {
+  return { entries: mem.size, usedBytes, maxEntries, maxBytes };
+}
+
+function forget(key) {
+  const record = mem.get(key);
+  if (!record) return;
+  usedBytes -= record.bytes;
+  mem.delete(key);
+}
+
+function sweep(now) {
+  for (const [key, record] of mem) {
+    if (record.entry.expiresAt <= now) forget(key);
   }
+  nextSweep = now + 60000;
+}
+
+function remember(key, entry) {
+  forget(key);
+  if (!isFresh(entry)) return;
+  let bytes;
+  try {
+    const raw = JSON.stringify(entry);
+    bytes = 128 + 2 * (String(key).length + raw.length);
+  } catch { return; }
+  if (bytes > maxBytes) return;
+  const now = Date.now();
+  if (now >= nextSweep) sweep(now);
+  while (mem.size >= maxEntries || usedBytes + bytes > maxBytes) {
+    forget(mem.keys().next().value);
+  }
+  mem.set(key, {entry, bytes});
+  usedBytes += bytes;
 }
 
 export function get(key) {
   if (!_CACHE_ENABLED) return null;
-  let e = mem.get(key);
-  if (e) return e;
-
-  e = diskRead(key);
-  if (!e) return null;
-
-  mem.set(key, e);
-  evict();
-  return e;
+  if (Date.now() >= nextSweep) sweep(Date.now());
+  const record = mem.get(key);
+  if (record) {
+    if (!isFresh(record.entry)) {
+      forget(key);
+      return null;
+    }
+    mem.delete(key);
+    mem.set(key, record);
+    return record.entry;
+  }
+  const entry = diskRead(key);
+  if (!isFresh(entry)) return null;
+  remember(key, entry);
+  return entry;
 }
 
 export async function getAsync(key) {
@@ -159,8 +195,7 @@ export async function getAsync(key) {
       await delAsync(key);
       return null;
     }
-    mem.set(key, e);
-    evict();
+    remember(key, e);
     diskWrite(key, e);
     return e;
   } catch {
@@ -177,9 +212,7 @@ function setLocal(key, data, ttlMs, refreshAfterMs) {
     refreshAfter: refreshAfterMs ?? ttlMs,
     expiresAt:    now + ttlMs,
   };
-  mem.delete(key);
-  mem.set(key, entry);
-  evict();
+  remember(key, entry);
   diskWrite(key, entry);
   return entry;
 }
@@ -207,7 +240,7 @@ export function needsRefresh(entry) {
 }
 
 function delLocal(key) {
-  mem.delete(key);
+  forget(key);
   diskDel(key);
 }
 
@@ -223,7 +256,7 @@ export async function delAsync(key) {
 
 export function delByPrefix(prefix) {
   for (const k of [...mem.keys()]) {
-    if (k.startsWith(prefix)) mem.delete(k);
+    if (k.startsWith(prefix)) forget(k);
   }
 }
 

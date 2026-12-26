@@ -105,7 +105,7 @@ process.on("unhandledRejection", (reason) => {
 });
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
-const syncEnabled = process.env.ANIKOTO_AUTO_SYNC?.toLowerCase() !== "false";
+const syncEnabled = process.env.ANIKOTO_AUTO_SYNC?.trim().toLowerCase() === "true";
 if (syncEnabled) setInterval(() => {
   console.log("[Scheduler] ⏰ Running 6-hour scheduled Anikoto Auto-Sync on VPS...");
   runAutoSync(25).catch((err) => console.error("[Scheduler] Sync error:", err.message));
