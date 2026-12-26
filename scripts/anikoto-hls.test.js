@@ -101,3 +101,46 @@ test("broken first segment selects working variant and rejects HTML on the next 
   broken = true;
   await assert.rejects(run());
 });
+
+test("shared segment failure pauses only the exact URL and expires after 20 seconds", async t => {
+  t.mock.method(console, "warn", () => {});
+  let calls=0, now=1800000000000, token="old";
+  t.mock.method(Date,"now",()=>now);
+  t.mock.method(globalThis,"fetch",async url=>{
+    if (url.endsWith(".m3u8")) {
+      const res=new Response("#EXTM3U\n#EXTINF:2,\n../media/1.ts?token="+token);
+      Object.defineProperty(res,"url",{value:"https://cdn.example/path/master.m3u8"});
+      return res;
+    }
+    assert.equal(url,"https://cdn.example/media/1.ts?token="+token);
+    calls++;
+    return token==="old" ? new Response(null,{status:404}) : new Response(new Uint8Array(188));
+  });
+  const run=()=>validatePlaylist("https://example.org/episode.m3u8","ref");
+  await Promise.all([assert.rejects(run(),/Segment HTTP 404/),assert.rejects(run(),/Segment HTTP 404/)]);
+  await assert.rejects(run(),/Segment HTTP 404/);
+  assert.equal(calls,1);
+  token="fresh";
+  await run();
+  assert.equal(calls,2);
+  token="old";
+  now+=20001;
+  await assert.rejects(run());
+  assert.equal(calls,3);
+});
+
+test("explicit expiry triggers one refresh but HTTP rejection does not", async t=>{
+  const {resolveFresh,expiredMedia}=await import("../providers/anikoto-hls.js");
+  const {failureSummary}=await import("../core/provider-request.js");
+  const signal=new AbortController().signal;
+  const old="https://example.org/file?exp=1000000000";
+  assert.ok(expiredMedia(old));
+  assert.ok(expiredMedia(old+"000"));
+  let calls=0;
+  const run=()=>Promise.any([validatePlaylist(old,"ref",signal)]);
+  await assert.rejects(resolveFresh(()=>{calls++;return run()},signal));
+  assert.equal(calls,2);
+  await assert.rejects(resolveFresh(()=>{calls++;throw Error("Segment HTTP 404")},signal));
+  assert.equal(calls,3);
+  assert.equal(failureSummary(Error("Segment HTTP 404")),"segment HTTP 404");
+});

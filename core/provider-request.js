@@ -21,6 +21,10 @@ export function failureSummary(error) {
   }
   const text = String(error?.message || "");
   if (/timeout|abort/i.test(error?.name)) return "timeout";
+  if (error?.code === "HLS_EXPIRED") return "expired media";
+  const segment = text.match(/^Segment HTTP (\d{3})\b/);
+  if (segment) return "segment HTTP " + segment[1];
+  if (/segment/i.test(text)) return "segment";
   const match = text.match(/^(MegaPlay|HLS) HTTP (\d{3})\b/);
   if (match) return (match[1] === "HLS" ? "playlist" : "embed") + " HTTP " + match[2];
   if (/playlist|manifest|HLS/i.test(text)) return "playlist";

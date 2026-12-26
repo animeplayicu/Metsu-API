@@ -59,7 +59,62 @@ export async function fetchWithCfFallback(url, options = {}) {
   return response;
 }
 
+const segmentChecks = new Map();
+const failedSegments = new Map();
+
+export function expiredMedia(url) {
+  if (!url || !URL.canParse(url)) return false;
+  for (const [key, value] of new URL(url).searchParams) {
+    if (!/^(exp|expires|expiry)$/i.test(key) || !/^(\d{10}|\d{13})$/.test(value)) continue;
+    if (Number(value) * (value.length === 10 ? 1000 : 1) <= Date.now() + 5000) return true;
+  }
+  return false;
+}
+
+function assertFresh(url) {
+  if (expiredMedia(url)) throw Object.assign(Error("Expired HLS URL"), {code:"HLS_EXPIRED"});
+}
+
 async function checkSegment(url, referer, signal) {
+  signal.throwIfAborted();
+  assertFresh(url);
+  // Include the entire query so a newly signed URL is immediately eligible.
+  const key = JSON.stringify([url, referer]);
+  const failed = failedSegments.get(key);
+  if (failed?.until > Date.now()) throw Error("Segment HTTP " + failed.status);
+  failedSegments.delete(key);
+  let job = segmentChecks.get(key);
+  if (!job) {
+    const controller = new AbortController();
+    job = { controller, users: 0 };
+    job.work = readSegment(url, referer, AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]))
+      .catch(error => {
+        const status = error.message?.match(/^Segment HTTP (403|404|410)$/)?.[1];
+        if (status && !controller.signal.aborted)
+          remember(failedSegments, key, {status, until: Date.now() + 20000});
+        throw error;
+      }).finally(() => {
+        if (segmentChecks.get(key) === job) segmentChecks.delete(key);
+      });
+    if (segmentChecks.size < 256) segmentChecks.set(key, job);
+  }
+  job.users++;
+  let cancel;
+  const aborted = new Promise((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener("abort", cancel, {once:true});
+  });
+  try { await Promise.race([job.work, aborted]); }
+  finally {
+    signal.removeEventListener("abort", cancel);
+    if (--job.users === 0) {
+      if (segmentChecks.get(key) === job) segmentChecks.delete(key);
+      job.controller.abort();
+    }
+  }
+}
+
+async function readSegment(url, referer, signal) {
   if (!isTargetUrlSafe(url)) throw Error("Invalid HLS segment");
   const host = new URL(url).host;
   if (limited(host)) throw Error("HLS HTTP 429");
@@ -68,7 +123,7 @@ async function checkSegment(url, referer, signal) {
   observeLimit(host, res);
   const reader = res.body?.getReader();
   try {
-    if (![200, 206].includes(res.status)) throw Error("HLS HTTP " + res.status);
+    if (![200, 206].includes(res.status)) throw Error("Segment HTTP " + res.status);
     const type = res.headers.get("content-type") || "";
     if (!reader || /html|json|mpegurl/i.test(type)) throw Error("Invalid HLS segment");
     const sample = new Uint8Array(188);
@@ -91,6 +146,7 @@ async function checkSegment(url, referer, signal) {
 }
 
 async function checkPlaylist(url, referer, signal, child = false) {
+  assertFresh(url);
   if (!isTargetUrlSafe(url)) throw Error("Invalid HLS URL");
   const host = new URL(url).host;
   if (limited(host)) throw Error("HLS HTTP 429");
@@ -150,7 +206,26 @@ export function validatePlaylist(url, referer, signal) {
   return checks.get(key);
 }
 
+function onlyExpired(error) {
+  return error instanceof AggregateError
+    ? error.errors.length > 0 && error.errors.every(onlyExpired)
+    : error.code === "HLS_EXPIRED";
+}
+
+export async function resolveFresh(run, signal) {
+  try { return await run(); }
+  catch (error) {
+    if (!onlyExpired(error)) throw error;
+    signal.throwIfAborted();
+    return run();
+  }
+}
+
 async function probe(link, signal) {
+  return resolveFresh(() => probeOnce(link, signal), signal);
+}
+
+async function probeOnce(link, signal) {
   const details = await extractMegaPlayDetails(link, {
     cacheScripts: true,
     fetchImpl: (url, options) => fetchWithCfFallback(url, { ...options,
@@ -216,7 +291,7 @@ export async function resolveHls({ id, mal, episode, audio, saved, refresh, scra
 
 export async function cachedHls(key, refresh, resolve) {
   const hit = results.get(key);
-  if (!refresh && hit?.until > Date.now()) return hit.data;
+  if (!refresh && hit?.until > Date.now() && !expiredMedia(hit.data.stream_url)) return hit.data;
   if (!active.has(key)) {
     results.delete(key);
     const started = Date.now();

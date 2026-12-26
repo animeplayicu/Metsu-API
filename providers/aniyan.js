@@ -1,7 +1,7 @@
 import { failureSummary } from "../core/provider-request.js";
 import { catalog, aniyanData, failure } from "../core/aniyan-catalog.js";
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
-import { fetchWithCfFallback, validatePlaylist } from "./anikoto-hls.js";
+import { fetchWithCfFallback, validatePlaylist, expiredMedia, resolveFresh } from "./anikoto-hls.js";
 import { signProxyUrl } from "../proxy/_worker.js";
 
 const ref = "https://megaplay.buzz/";
@@ -84,7 +84,7 @@ async function resolve(row, audio, episode, ep) {
       if (!servers.length) continue;
       for (const s of servers) tried.add(s.link);
       try {
-        const result = await Promise.any(servers.map(s => extract(s, signal)));
+        const result = await Promise.any(servers.map(s => resolveFresh(() => extract(s, signal), signal)));
         return { provider: "aniyan", anilistId: row.anilist_id, malId: row.mal_id,
           episode, audio, servers, ...result };
       } catch (err) {
@@ -103,7 +103,7 @@ async function resolve(row, audio, episode, ep) {
 async function watch(row, audio, episode, ep, refresh) {
   const key = [row.anilist_id, audio, episode, ep.chapter_id, ep.s_id].join(":");
   const hit = cache.get(key);
-  if (!refresh && hit?.until > Date.now()) return hit.value;
+  if (!refresh && hit?.until > Date.now() && !expiredMedia(hit.value.stream_url)) return hit.value;
   if (!pending.has(key)) {
     cache.delete(key);
     const start = Date.now();
