@@ -11,7 +11,8 @@ test("Nia Liston fallback recommendations route to AniList titles", async () => 
   for (const card of cards) assert.equal(decodeOgId(card.id), card.anilist_id);
 });
 
-test("unknown MAL links are omitted and existing AniList links survive", async () => {
+test("unknown MAL links are omitted and existing AniList links survive", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ data: [] }));
   const known = { anilist_id: 21, id: "existing" };
   assert.deepEqual(await resolveMalLinks([{ mal_id: 999999999 }, known]), [known]);
 });

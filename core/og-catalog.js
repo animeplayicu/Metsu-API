@@ -2,7 +2,7 @@ import { combinedSearch } from "./combined-search.js";
 import { canSearchAniPM } from "./anipm-search.js";
 import { scheduledTimes } from "./animeschedule.js";
 import { readEpisodes, revision, saveCard, readCard, singleFlight } from "./episode-store.js";
-import { recentPage, moreRecent, partnerMedia, partner } from "./episode-sync.js";
+import { recentPage, moreRecent, partnerMedia, partner, partnerLookup } from "./episode-sync.js";
 /**
  * OG Animetsu Catalog, Discovery & Metadata Engine for Metsu-API
  * - Infinite Recent: AniPM + ReAnime + Batch AniList GraphQL
@@ -14,7 +14,7 @@ import { recentPage, moreRecent, partnerMedia, partner } from "./episode-sync.js
 import { getAsync, setAsync, isFresh } from "./smartcache.js";
 import { getAnimeViewsMap } from "./views.js";
 import { encodeOgId } from "./og-id.js";
-import { resolveMalLinks } from "./mal-links.js";
+import { resolveMalGroups } from "./mal-links.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const ANILIST_GQL = "https://graphql.anilist.co";
@@ -574,8 +574,7 @@ async function loadAnimeInfo(id, cacheKey) {
 
   if (!data?.Media) {
     await enrichFallbackInfo(id, m, info).catch(() => {});
-    info.recommendations = await resolveMalLinks(info.recommendations);
-    info.relations = await resolveMalLinks(info.relations);
+    [info.recommendations, info.relations] = await resolveMalGroups(info.recommendations, info.relations);
     ttlSec = (info.recommendations.length || info.characters.length) ? 300 : 60;
   }
   await setAsync(cacheKey, { info, ttlSec }, ttlSec * 1000);
@@ -605,6 +604,8 @@ export async function getOgRecent(page = 1, perPage = 12) {
     } catch {}
   }
 
+  const unresolved = sliced.filter(x => !aniMap.get(x.anilistId) && (!x.malId || !x.fallbackTitle));
+  const pendingMetadata = partnerLookup("anilist", unresolved.map(x => x.anilistId));
   // A recent card only needs its own episode and local view count.
   const lookups = new Map();
   const epLookupResults = await Promise.all(sliced.map(item => {
@@ -618,11 +619,14 @@ export async function getOgRecent(page = 1, perPage = 12) {
     return lookups.get(id);
   }));
 
+  const extra = await pendingMetadata;
   const results = sliced.map((item, idx) => {
     const card = aniMap.get(Number(item.anilistId));
     const cover = card?.img || item.fallbackCover || "";
     const banner = card?.banner_image || item.fallbackBanner || cover;
     const epNum = Number(item.epNum);
+    const metadata = extra.get(item.anilistId);
+    const fallbackTitle = item.fallbackTitle || metadata?.title || "Untitled";
     const [cachedEpisodes, views] = epLookupResults[idx];
     const epData = cachedEpisodes?.episodes;
     const matchedEp = Array.isArray(epData) ? epData.find((e) => Number(e.ep_num || e.number) === epNum) : null;
@@ -635,13 +639,13 @@ export async function getOgRecent(page = 1, perPage = 12) {
     return {
       id: encodeOgId(item.anilistId),
       anilist_id: Number(item.anilistId),
-      mal_id: card?.mal_id || item.malId || null,
+      mal_id: card?.mal_id || item.malId || metadata?.malId || null,
       type: "anime",
       aired_at: item.airedAt,
       ep_num: epNum,
       ep_name: item.epTitle || matchedEp?.name || `Episode ${epNum}`,
       ep_image: epImage,
-      title: card?.title || { romaji: item.fallbackTitle || "Untitled", english: item.fallbackTitle || "Untitled", native: "" },
+      title: card?.title || { romaji: fallbackTitle, english: fallbackTitle, native: "" },
       status: card?.status || item.status || "RELEASING",
       is_adult: false,
       format: card?.format || item.format || "TV",

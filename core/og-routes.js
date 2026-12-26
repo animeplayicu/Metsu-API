@@ -1,6 +1,6 @@
 import { playbackAttempt } from "./playback-health.js";
 import { readCard, revision, singleFlight } from "./episode-store.js";
-import { recentTtl, partnerMedia } from "./episode-sync.js";
+import { recentTtl, partnerTitle } from "./episode-sync.js";
 import { getFlixCatalog } from "./flix-catalog.js";
 import aniyanHandler from "../providers/aniyan.js";
 /**
@@ -131,7 +131,7 @@ function normalizeSkips(data) {
   return { skips: { intro, outro }, intro, outro };
 }
 
-export async function serverStatus(id, lookup = getMedia, backup = partnerMedia) {
+export async function serverStatus(id, lookup = partnerTitle, backup = getMedia) {
   const key = "server-status:v2:" + id + ":" + revision(id);
   return singleFlight(key, async () => {
     const card = readCard(id);

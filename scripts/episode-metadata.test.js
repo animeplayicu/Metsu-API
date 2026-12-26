@@ -110,10 +110,11 @@ test("episode aliases use exact match, preserve gaps, refresh views and merge ne
   assert.equal(readEpisodes(id).episodes[0].views,0);
   publishRecent(mergeRecent([{...item,anilistId:id,episode:2}],[]));
   assert.deepEqual((await getOgEpisodes(id)).episodes.map(x=>x.number),[1,2,3]);
+  assert.equal(calls, 2, "new release invalidates the prior series");
   const [audio] = await route("/api/anime/audio/" + id);
   assert.equal(audio.subCount,3);
   assert.equal(audio.dubCount,1);
-  assert.equal(calls,3);
+  assert.equal(calls, 2, "audio reuses the newly refreshed series");
 });
 
 const { episodeLifetime } = await import("../core/episode-expiry.js");

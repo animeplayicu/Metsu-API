@@ -1,6 +1,6 @@
 import { airingEvents, episodeLifetime, audioLifetime } from "./episode-expiry.js";
 import { getFlixCatalog } from "./flix-catalog.js";
-import { partnerMedia } from "./episode-sync.js";
+import { cachedPartnerSeries, partnerMedia } from "./episode-sync.js";
 import { readEpisodes, saveEpisodes, revision, recentFor, singleFlight } from "./episode-store.js";
 import { readCatalog } from "./anikoto-store.js";
 import { mapShow } from "./aniyan-catalog.js";
@@ -297,9 +297,12 @@ async function loadAudio(id, ep, version, cacheKey, env) {
     return { ...cached.data, ttlSec: Math.max(0, Math.floor((cached.expiresAt - Date.now()) / 1000)) };
   }
 
+  const cachedSeries = cachedPartnerSeries(id);
+  const confirmed = ep && cachedSeries?.episodeList.some(e => Number(e.number) === ep &&
+    !(Date.parse(e.aired) > Date.now()) && e.available?.sub === true && e.available?.dub === true);
   const [series, anipm] = await Promise.all([
-    partnerMedia(id),
-    aniPmEpisodes(id),
+    cachedSeries || partnerMedia(id),
+    confirmed ? null : aniPmEpisodes(id),
   ]);
   const flags = new Map();
   function record(n, sub, dub) {
