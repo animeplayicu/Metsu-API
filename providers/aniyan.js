@@ -52,8 +52,7 @@ async function extract(server, signal) {
       signal: AbortSignal.any([signal, AbortSignal.timeout(9000)]) })
   });
   const source = await Promise.any(details.sources.map(async source => {
-    await validatePlaylist(source.url, ref, signal);
-    return source;
+    return { ...source, url: await validatePlaylist(source.url, ref, signal) };
   }));
   const subtitles = details.tracks.filter(t => t?.file && t.kind !== "thumbnails").map(t => ({
     label: t.label || "English", url: t.file, proxied_url: proxied(t.file), default: !!t.default

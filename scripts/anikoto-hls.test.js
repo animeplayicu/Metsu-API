@@ -44,7 +44,8 @@ test("verified episode ID follows direct misses, then website; refresh ignores m
 test("HLS validation rejects HTML, empty playlists and HTTP errors", async t => {
   const fixture = ["<html>blocked", "#EXTM3U", null,
     "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000\nchild.m3u8", "#EXTM3U\n#EXTINF:2,\nchunk.ts", "#EXTM3U\n#EXTINF:2,\nchunk.ts"];
-  t.mock.method(globalThis, "fetch", async () => {
+  t.mock.method(globalThis, "fetch", async path => {
+    if (path.endsWith(".ts")) return new Response(new Uint8Array(188));
     const text = fixture.shift();
     return new Response(text, { status: text ? 200 : 404 });
   });
@@ -72,6 +73,7 @@ test("shared master uses redirect base, skips broken variant and rejects empty m
   const url = "https://example.org/master";
   const signal = new AbortController().signal;
   t.mock.method(globalThis, "fetch", async path => {
+    if (path.endsWith(".ts")) return new Response(new Uint8Array(188));
     calls.push(path);
     if (path !== url) return new Response(calls.length === 3 ? "#EXTM3U\n#EXTINF:2,\ns.ts" : "#EXTM3U");
     const r = new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=10\na\n#EXT-X-STREAM-INF:BANDWIDTH=20\nb");
@@ -82,4 +84,20 @@ test("shared master uses redirect base, skips broken variant and rejects empty m
   await Promise.all([run(), run()]);
   assert.deepEqual(calls, [url, url + "/a", url + "/b"]);
   await assert.rejects(run(), /Invalid HLS/);
+});
+
+test("broken first segment selects working variant and rejects HTML on the next attempt", async t => {
+  t.mock.method(console, "warn", () => {});
+  let broken = false;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/master")) return new Response("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\na\n#EXT-X-STREAM-INF:BANDWIDTH=2\nb");
+    if (!url.endsWith(".ts")) return new Response("#EXTM3U\n#EXTINF:1,\n" + url + ".ts");
+    assert.equal(options.headers.Range, "bytes=0-1023");
+    if (url.endsWith("a.ts")) return new Response(null,{status:404});
+    return new Response(broken ? "<html>" + "x".repeat(200) : new Uint8Array(188), {status:206});
+  });
+  const run = () => validatePlaylist("https://example.org/master","ref");
+  assert.equal(await run(),"https://example.org/b");
+  broken = true;
+  await assert.rejects(run());
 });

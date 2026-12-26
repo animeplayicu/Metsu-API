@@ -162,7 +162,7 @@ function getDynamicCorsHeaders(request) {
   } else if (referer && isOriginAllowed(referer)) {
     try {
       allowOrigin = new URL(referer).origin;
-    } catch {}
+    } catch { }
   }
   return {
     "Access-Control-Allow-Origin": allowOrigin,
@@ -532,7 +532,7 @@ async function rewriteM3U8(content, baseUrl, proxyOrigin, context) {
             const absolute = new URL(uri, baseUrl).href;
             const proxied = await buildProxiedUrl(proxyOrigin, absolute, context);
             updated = updated.replace(`URI="${uri}"`, `URI="${proxied}"`);
-          } catch {}
+          } catch { }
         }
         line = updated;
       }
@@ -593,7 +593,7 @@ async function handleCnoLibrary(request, reqUrl, env = {}, ctx = null) {
     cachedResponse = new Response(text, { status: 200, headers: cacheHeaders });
 
     if (cache) {
-      ctx?.waitUntil?.(cache.put(cacheKey, cachedResponse.clone())) || await cache.put(cacheKey, cachedResponse.clone()).catch(() => {});
+      ctx?.waitUntil?.(cache.put(cacheKey, cachedResponse.clone())) || await cache.put(cacheKey, cachedResponse.clone()).catch(() => { });
     }
   }
 
@@ -633,6 +633,24 @@ async function handleCnoLibrary(request, reqUrl, env = {}, ctx = null) {
  * Main Request Handler
  */
 // Internal attribution only. Never expose diagnostics or signed URLs in response headers.
+// Cache only complete responses and stop before explicit URL expiry.
+export function mediaCachePolicy(seconds, response, urls, now = Date.now()) {
+  const control = response.headers.get("cache-control") || "";
+  if (response.status !== 200 || /\b(?:no-store|private|no-cache)\b/i.test(control)) return "no-store";
+  for (const match of control.matchAll(/\b(?:s-maxage|max-age)="?(\d+)/gi))
+    seconds = Math.min(seconds, Number(match[1]));
+  for (const value of urls) {
+    if (!value) continue;
+    const url = new URL(value);
+    for (const [name, raw] of url.searchParams) {
+      if (!/^(exp|expires|expiry)$/i.test(name) || !/^\d+$/.test(raw)) continue;
+      const end = Number(raw) * (raw.length > 10 ? 1 : 1000);
+      seconds = Math.min(seconds, Math.floor((end - now) / 1000) - 5);
+    }
+  }
+  return seconds > 0 ? "public, max-age=" + seconds + ", s-maxage=" + seconds : "no-store";
+}
+
 const upstreamErrors = new WeakSet();
 export function isUpstreamError(response) {
   return upstreamErrors.has(response);
@@ -716,7 +734,7 @@ async function handleRequest(request, env = {}, ctx = null) {
       try {
         const decoded = decodeURIComponent(rawQuery).trim();
         if (/^https?:\/\//i.test(decoded)) target = decoded;
-      } catch {}
+      } catch { }
     }
   }
 
@@ -798,7 +816,7 @@ async function handleRequest(request, env = {}, ctx = null) {
   if (target.startsWith("b64:")) {
     try {
       target = atob(target.slice(4));
-    } catch {}
+    } catch { }
   }
 
   let targetUrl;
@@ -906,14 +924,14 @@ async function handleRequest(request, env = {}, ctx = null) {
       for (const [k, v] of Object.entries(extra)) {
         if (typeof v === "string") upstreamHeaders.set(k, v);
       }
-    } catch {}
+    } catch { }
   }
 
   const hostLow = targetUrl.hostname.toLowerCase();
   const isCfHost = hostLow.includes("settlar") ||
-                   hostLow.includes("anipm") ||
-                   hostLow.includes("fernbucket") ||
-                   hostLow.includes("lostdreamland");
+    hostLow.includes("anipm") ||
+    hostLow.includes("fernbucket") ||
+    hostLow.includes("lostdreamland");
   const isBlockedFlixCdn =
     hostLow.includes("fernbucket") ||
     hostLow.includes("lostdreamland") ||
@@ -970,7 +988,7 @@ async function handleRequest(request, env = {}, ctx = null) {
           upstreamResponse = relayResponse = relayRes;
         }
       }
-    } catch {}
+    } catch { }
   }
 
   if (!upstreamResponse && isCfHost && wreq) {
@@ -981,7 +999,7 @@ async function handleRequest(request, env = {}, ctx = null) {
         headers: headersObj,
         redirect: "follow",
       });
-    } catch {}
+    } catch { }
   }
 
   if (!upstreamResponse) {
@@ -1039,7 +1057,7 @@ async function handleRequest(request, env = {}, ctx = null) {
         headers: upstreamHeaders,
         redirect: "follow",
       });
-    } catch {}
+    } catch { }
   }
 
   // Cache resolved 302 redirect destination to bypass origin latency on subsequent requests
@@ -1072,7 +1090,7 @@ async function handleRequest(request, env = {}, ctx = null) {
         upstreamResponse = retryRes;
         rawContentType = retryContentType;
       }
-    } catch {}
+    } catch { }
   }
 
   // Fallback via OUTBOUND_PROXY_URL (Cloudflare WARP) when VPS IP is blocked/rate-limited
@@ -1125,7 +1143,7 @@ async function handleRequest(request, env = {}, ctx = null) {
           }
         }
       }
-    } catch {}
+    } catch { }
   }
 
   if (isFlixCatalog) {
@@ -1149,6 +1167,10 @@ async function handleRequest(request, env = {}, ctx = null) {
         "Cache-Control": "no-store",
       },
     });
+    failure.headers.set("CDN-Cache-Control", "no-store");
+    failure.headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+    const retryAfter = upstreamResponse.headers.get("retry-after");
+    if (retryAfter) failure.headers.set("Retry-After", retryAfter);
     upstreamErrors.add(failure);
     return failure;
   }
@@ -1243,7 +1265,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     if (isGotakuPlaylist) {
       try {
         decryptedText = (await decryptGotakuPlaylist(gtKey, gtTok, rawBytes)).trim();
-      } catch {}
+      } catch { }
     } else {
       decryptedText = decryptFlixManifest(rawText, keyParam);
     }
@@ -1258,7 +1280,7 @@ async function handleRequest(request, env = {}, ctx = null) {
         });
       }
       const rewritten = await rewriteM3U8(playlist, finalBaseUrl, proxyOrigin, context);
-      const isMaster = targetUrl.pathname.endsWith("master.m3u8");
+      const isMaster = /^#EXT-X-STREAM-INF:/m.test(playlist) || targetUrl.pathname.endsWith("master.m3u8");
       // Flixcloud ?token= master manifests emit short-lived (120s) child playlist tokens;
       // never cache them at CDN/browser so players always receive fresh child playlist tokens,
       // while immutable segments and resolved inner playlists stay edge-cached.
@@ -1270,9 +1292,7 @@ async function handleRequest(request, env = {}, ctx = null) {
 
       const cacheControl = hasShortLivedChildren
         ? "no-store, no-cache, must-revalidate"
-        : (isMaster || isGotakuPlaylist)
-          ? "public, max-age=300, s-maxage=300"
-          : "public, max-age=7200, s-maxage=7200";
+        : mediaCachePolicy(isMaster || isGotakuPlaylist ? 30 : 60, upstreamResponse, [targetUrl, finalBaseUrl]);
       const cdnCacheControl = hasShortLivedChildren ? "no-store" : cacheControl;
 
       const playlistResponse = new Response(rewritten, {
@@ -1286,7 +1306,7 @@ async function handleRequest(request, env = {}, ctx = null) {
         },
       });
 
-      if (!hasShortLivedChildren && cache && cacheKey && request.method === "GET") {
+      if (cdnCacheControl !== "no-store" && cache && cacheKey && request.method === "GET") {
         ctx?.waitUntil?.(cache.put(cacheKey, playlistResponse.clone()));
       }
 
@@ -1330,7 +1350,7 @@ async function handleRequest(request, env = {}, ctx = null) {
         }
         if (data.thumbnails) data.thumbnails = await rewriteUrl(data.thumbnails);
         jsonText = JSON.stringify(data, null, 2);
-      } catch {}
+      } catch { }
 
       return new Response(jsonText, {
         status: upstreamResponse.status,
@@ -1378,7 +1398,7 @@ async function handleRequest(request, env = {}, ctx = null) {
   let finalPathLow = "";
   try {
     finalPathLow = new URL(finalBaseUrl).pathname.toLowerCase();
-  } catch {}
+  } catch { }
   const wantVtt = reqUrl.searchParams.get("vtt") === "1";
   const isMediaBinary =
     !wantVtt &&
@@ -1447,13 +1467,15 @@ async function handleRequest(request, env = {}, ctx = null) {
       }
     }
 
+    const subtitleTTL = mediaCachePolicy(604800, upstreamResponse, [targetUrl, finalBaseUrl]);
     return new Response(vttText, {
       status: upstreamResponse.status,
       headers: {
         ...corsHeaders,
         "Content-Type": "text/vtt; charset=utf-8",
-        "Cache-Control": "public, max-age=86400, s-maxage=86400",
-        "CDN-Cache-Control": "public, max-age=86400",
+        "Cache-Control": subtitleTTL,
+        "CDN-Cache-Control": subtitleTTL,
+        "Cloudflare-CDN-Cache-Control": subtitleTTL,
       },
     });
   }
@@ -1486,8 +1508,7 @@ async function handleRequest(request, env = {}, ctx = null) {
   responseHeaders.set("Content-Length", String(segmentBytes.byteLength));
   responseHeaders.set("Accept-Ranges", "bytes");
 
-  // Extreme Edge Caching (1 Year) for Cloudflare CDN Edge nodes
-  const edgeCacheSetting = "public, max-age=31536000, s-maxage=31536000, immutable";
+  const edgeCacheSetting = mediaCachePolicy(86400, upstreamResponse, [targetUrl, finalBaseUrl]);
   responseHeaders.set("Cache-Control", edgeCacheSetting);
   responseHeaders.set("CDN-Cache-Control", edgeCacheSetting);
   responseHeaders.set("Cloudflare-CDN-Cache-Control", edgeCacheSetting);
@@ -1498,7 +1519,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     headers: responseHeaders,
   });
 
-  if (cache && cacheKey && request.method === "GET") {
+  if (edgeCacheSetting !== "no-store" && cache && cacheKey && request.method === "GET") {
     ctx?.waitUntil?.(cache.put(cacheKey, segmentResponse.clone()));
   }
 

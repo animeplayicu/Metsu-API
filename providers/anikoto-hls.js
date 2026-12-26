@@ -59,6 +59,37 @@ export async function fetchWithCfFallback(url, options = {}) {
   return response;
 }
 
+async function checkSegment(url, referer, signal) {
+  if (!isTargetUrlSafe(url)) throw Error("Invalid HLS segment");
+  const host = new URL(url).host;
+  if (limited(host)) throw Error("HLS HTTP 429");
+  const res = await providerGet(url, { signal, redirect: "error",
+    headers: { Referer: referer, "User-Agent": UA, Range: "bytes=0-1023" } });
+  observeLimit(host, res);
+  const reader = res.body?.getReader();
+  try {
+    if (![200, 206].includes(res.status)) throw Error("HLS HTTP " + res.status);
+    const type = res.headers.get("content-type") || "";
+    if (!reader || /html|json|mpegurl/i.test(type)) throw Error("Invalid HLS segment");
+    const sample = new Uint8Array(188);
+    let size = 0;
+    while (size < sample.length) {
+      const { done, value } = await reader.read();
+      if (done) throw Error("Short HLS segment");
+      const part = value.subarray(0, sample.length - size);
+      sample.set(part, size);
+      size += part.length;
+    }
+    if (/^(?:<!doctype|<html|\{\s*"|\[\s*\{|#EXTM3U)/i.test(new TextDecoder().decode(sample).trimStart()))
+      throw Error("Invalid HLS segment");
+  } catch (error) {
+    console.warn("[hls-check] segment", host, res.status, failureSummary(error));
+    throw error;
+  } finally {
+    await reader?.cancel().catch(() => {});
+  }
+}
+
 async function checkPlaylist(url, referer, signal, child = false) {
   if (!isTargetUrlSafe(url)) throw Error("Invalid HLS URL");
   const host = new URL(url).host;
@@ -81,7 +112,10 @@ async function checkPlaylist(url, referer, signal, child = false) {
   let segment = false;
   for (const [i, line] of lines.entries()) {
     if (line.startsWith("#EXTINF:")) segment = true;
-    if (segment && !line.startsWith("#")) return;
+    if (segment && !line.startsWith("#")) {
+      await checkSegment(new URL(line, base).href, referer, signal);
+      return url;
+    }
     if (child || !line.startsWith("#EXT-X-STREAM-INF:")) continue;
     const path = lines[i + 1];
     if (!path || path.startsWith("#") || !URL.canParse(path, base)) continue;
@@ -91,7 +125,12 @@ async function checkPlaylist(url, referer, signal, child = false) {
   let last;
   for (const target of [...variants].slice(0, 2)) {
     signal.throwIfAborted();
-    try { return await checkPlaylist(target, referer, signal, true); }
+    try {
+      await checkPlaylist(target, referer, signal, true);
+      // Avoid sending the player back to a known broken first quality.
+      if (last && lines.some(line => /^#EXT-X-MEDIA:.*TYPE=AUDIO/.test(line))) continue;
+      return last ? target : url;
+    }
     catch (error) { last = error; }
   }
   throw last || Error("Invalid HLS playlist");
@@ -118,8 +157,7 @@ async function probe(link, signal) {
       signal: AbortSignal.any([signal, AbortSignal.timeout(7000)]) })
   });
   const source = await Promise.any(details.sources.map(async item => {
-    await validatePlaylist(item.url, ref, signal);
-    return item;
+    return { ...item, url: await validatePlaylist(item.url, ref, signal) };
   }));
   return { details, source };
 }
