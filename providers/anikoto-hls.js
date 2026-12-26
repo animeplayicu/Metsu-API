@@ -63,7 +63,7 @@ async function checkSegment(url, referer, signal) {
   if (!isTargetUrlSafe(url)) throw Error("Invalid HLS segment");
   const host = new URL(url).host;
   if (limited(host)) throw Error("HLS HTTP 429");
-  const res = await providerGet(url, { signal, redirect: "error",
+  const res = await fetchWithCfFallback(url, { signal, redirect: "error",
     headers: { Referer: referer, "User-Agent": UA, Range: "bytes=0-1023" } });
   observeLimit(host, res);
   const reader = res.body?.getReader();
