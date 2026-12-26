@@ -87,7 +87,7 @@ export async function combinedSearch(vars, primary) {
         prev.more[1] && guarded("pm", () => searchAniPM(args)),
         prev.more[2] && guarded("re", () => reanime(args))
       ]);
-      if (!pages.some(Boolean)) return prev.rows.length > start ? prev : null;
+      if (!pages.some(Boolean)) return null;
       const partial = Boolean(prev.partial) || pages.some((p, i) => prev.more[i] && !p);
       const existing = new Set(prev.rows.map(m => m.id));
       const added = mergeSearch(pages.map(p => p?.media || []), vars.search).filter(m => !existing.has(m.id));
@@ -100,8 +100,11 @@ export async function combinedSearch(vars, primary) {
       }
       return result;
     });
-    if (!state) return null;
-    if (prev === state) break;
+    if (!state) {
+      if (prev.rows.length <= start) return null;
+      state = { ...prev, partial: true };
+      break;
+    }
   }
   if (start >= state.rows.length && state.more.some(Boolean)) return null;
   const total = state.rows.length + Number(state.more.some(Boolean));

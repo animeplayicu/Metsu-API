@@ -587,6 +587,8 @@ export async function getOgRecent(page = 1, perPage = 12) {
   const p = Number.isSafeInteger(Number(page)) ? Math.max(1, Number(page)) : 1;
   const limit = Math.min(30, Math.max(1, Math.floor(Number(perPage)) || 12));
   const feed = await recentPage(p * limit);
+  const hasHistory = moreRecent();
+  if (hasHistory && feed.length <= (p - 1) * limit) return null;
   const sliced = feed.slice((p - 1) * limit, p * limit);
   const aniMap = new Map(sliced.map(x => [x.anilistId, readCard(x.anilistId)]));
   const missing = sliced.filter(x => !aniMap.get(x.anilistId) && ( !x.fallbackTitle || !x.fallbackCover || !x.status || !x.format || !x.year));
@@ -657,12 +659,12 @@ export async function getOgRecent(page = 1, perPage = 12) {
 
   const payload = {
     results,
-    total: feed.length + Number(moreRecent()),
+    total: feed.length + Number(hasHistory),
     current_page: p,
-    has_next_page: p * limit < feed.length || moreRecent(),
-    last_page: Math.ceil((feed.length + Number(moreRecent())) / limit),
+    has_next_page: p * limit < feed.length || hasHistory,
+    last_page: Math.ceil((feed.length + Number(hasHistory)) / limit),
   };
-
+  if (hasHistory && sliced.length < limit) Object.defineProperty(payload, "_incomplete", { value: true });
   return payload;
 }
 
@@ -760,6 +762,7 @@ export async function getOgSearch(params = {}) {
   if (data.Page?.partial) {
     Object.defineProperty(payload, "_partial", { value: true, enumerable: false });
   }
+  if (payload.has_next_page && results.length < perPage) Object.defineProperty(payload, "_incomplete", { value: true });
   return payload;
 }
 

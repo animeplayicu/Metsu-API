@@ -80,21 +80,18 @@ export function moreRecent() {
 
 export async function recentPage(end) {
   await syncRecent();
-  if (end >= feed.length && moreRecent() && Date.now() >= retryPageAt) {
-    await singleFlight("recent-history", async () => {
-      for (let steps = 0; steps < 25 && end >= feed.length && moreRecent() && Date.now() >= retryPageAt; steps++) {
-        const page = nextPage;
-        const data = await json(base + "recent?page=" + page + "&limit=100");
-        if (nextPage !== page) break;
-        if (!Array.isArray(data?.data)) {
-          retryPageAt = Date.now() + 30000;
-          break;
-        }
-        publishRecent(mergeRecent(data.data, []), true);
-        feed = recentRows();
-        nextPage = data.hasMore && page < 25 ? page + 1 : 0;
-        if (!data.data.length) break;
+  // Share one upstream page, then re-check each caller's own requested range.
+  while (end >= feed.length && moreRecent() && Date.now() >= retryPageAt) {
+    const page = nextPage;
+    await singleFlight("recent-history:" + page, async () => {
+      const data = await json(base + "recent?page=" + page + "&limit=100");
+      if (!Array.isArray(data?.data) || (!data.data.length && data.hasMore)) {
+        retryPageAt = Date.now() + 30000;
+        return;
       }
+      publishRecent(mergeRecent(data.data, []), true);
+      feed = recentRows();
+      nextPage = data.hasMore && page < 25 ? page + 1 : 0;
     });
   }
   return feed;

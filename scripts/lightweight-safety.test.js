@@ -104,7 +104,9 @@ test("recent history loads only when scrolling beyond cached items",async t=>{
   });
   assert.equal((await recentPage(12)).length,100);
   assert.equal(history,0);
-  assert.equal((await recentPage(100)).length,200);
-  assert.equal((await recentPage(200)).length,300);
+  const [near,far]=await Promise.all([recentPage(100),recentPage(200)]);
+  assert.ok(near.length>=200);
+  assert.equal(far.length,300);
+  assert.equal(history,2);
   assert.equal(moreRecent(),false);
 });

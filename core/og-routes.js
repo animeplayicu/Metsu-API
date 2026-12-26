@@ -173,8 +173,11 @@ async function resolveSingleProvider(key, id, ep, audio, requestUrl, env) {
   if (key === "cloud") {
     const data = await getFlixCatalog(id, ep, env);
     const servers = Array.isArray(data?.servers) ? data.servers : [];
-    const byAudio = servers.filter((s) => String(s.dataType || "").toLowerCase() === audio);
-    const chosen = (byAudio.find((s) => s.serverName === "HD-1") || byAudio[0]) || (audio === "sub" ? servers[0] : null);
+    const playable = servers.filter(s => s?.dataLink);
+    const track = s => String(s.dataType || "").trim().toLowerCase();
+    const byAudio = playable.filter(s => track(s) === audio);
+    const chosen = byAudio.find(s => s.serverName === "HD-1") || byAudio[0] ||
+      (audio === "sub" ? playable.find(s => !track(s)) : null);
     if (!chosen?.dataLink) throw providerError("catalog");
     const u = new URL(chosen.dataLink);
     if (!u.searchParams.has("v")) u.searchParams.set("v", "2");
@@ -364,8 +367,10 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     const page = url.searchParams.get("page") || 1;
     const perPage = url.searchParams.get("per_page") || url.searchParams.get("limit") || 12;
     const recent = await getOgRecent(page, perPage);
+    if (!recent) return jsonWithHeaders({ error: "Recent history temporarily unavailable" }, 503,
+      { "Cache-Control": "no-store", "Retry-After": "30" });
     const seconds = recentTtl();
-    return jsonWithHeaders(recent, 200, recent.results?.length && seconds
+    return jsonWithHeaders(recent, 200, !recent._incomplete && recent.results?.length && seconds
       ? cdnCacheHeaders(seconds, 30, 0)
       : { "Cache-Control": "no-store" }
     );
@@ -388,6 +393,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       source: url.searchParams.get("source") || "",
     });
     if (!search) return jsonWithHeaders({ error: "Search temporarily unavailable" }, 503, { "Cache-Control": "no-store" });
+    if (search._incomplete) return jsonWithHeaders(search, 200, { "Cache-Control": "no-store" });
     const ttl = !search.results.length ? 60 : search._partial ? 300 : (url.searchParams.get("query") || url.searchParams.get("q")) ? 1800 : 300;
     return jsonWithHeaders(search, 200, cdnCacheHeaders(ttl, 60, 0));
   }

@@ -120,11 +120,16 @@ export async function getOgEpisodes(anilistId) {
   return { ...payload, ttlSec, episodes: result.episodes.map(ep => ({ ...ep, views: views.get(ep.ep_num) ?? 0 })) };
 }
 
+function aniPmEpisodes(id) {
+  return singleFlight("pm-episodes:" + id, () =>
+    fetchJsonSafe("https://anipm.pk/api/anime/ani/" + id, { Referer: "https://anipm.pk/" }).catch(() => null));
+}
+
 async function loadEpisodes(id, version, previous) {
   const [series, anizip, anipm] = await Promise.all([
     partnerMedia(id),
     fetchJsonSafe("https://api.ani.zip/mappings?anilist_id=" + id).catch(() => null),
-    fetchJsonSafe("https://anipm.pk/api/anime/ani/" + id, { Referer: "https://anipm.pk/" }).catch(() => null),
+    aniPmEpisodes(id),
   ]);
   const media = series || await getMedia(id).catch(() => null);
   const status = String(media?.status || anipm?.status || "").toUpperCase();
@@ -271,6 +276,10 @@ export async function getAudioAvailability(anilistId, epNum = null, env) {
   const ep = epNum !== null ? Math.max(1, Number(epNum) || 1) : null;
   const version = revision(id);
   const cacheKey = `og:audio:v5:${id}:${version}:${ep || "all"}`;
+  return singleFlight(cacheKey, () => loadAudio(id, ep, version, cacheKey, env));
+}
+
+async function loadAudio(id, ep, version, cacheKey, env) {
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) {
     return { ...cached.data, ttlSec: Math.max(0, Math.floor((cached.expiresAt - Date.now()) / 1000)) };
@@ -278,7 +287,7 @@ export async function getAudioAvailability(anilistId, epNum = null, env) {
 
   const [series, anipm, flix] = await Promise.all([
     partnerMedia(id),
-    fetchJsonSafe("https://anipm.pk/api/anime/ani/" + id).catch(() => null),
+    aniPmEpisodes(id),
     ep ? getFlixCatalog(id, ep, env, 4500).catch(() => null) : null,
   ]);
   const flags = new Map();
