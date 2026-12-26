@@ -429,10 +429,10 @@ export async function handleOgRoutes(request, env, rawPath, url) {
   if (m) {
     const id = resolveAnilistId(m[1]);
     if (!id) return jsonWithHeaders({ error: "Invalid anime ID" }, 404, { "Cache-Control": "no-store" });
-    const { episodes, ttlSec } = await getOgEpisodes(id);
+    const { episodes, ttlSec, complete } = await getOgEpisodes(id);
     // Use the remaining Smart Cache lifetime so an edge fill cannot restart the countdown.
     const cacheHeaders = episodes.length && ttlSec
-      ? cdnCacheHeaders(ttlSec, 30, 0)
+      ? cdnCacheHeaders(complete ? ttlSec : Math.min(120, ttlSec), 30, 0)
       : { "Cache-Control": "no-store" };
     const rows = url.searchParams.get("compact") === "1" ? episodes.map(compactEpisode) : episodes;
     return jsonWithHeaders(rows, 200, cacheHeaders, 0);

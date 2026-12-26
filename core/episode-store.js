@@ -12,11 +12,12 @@ export function readEpisodes(id) {
   const entry = get("og:episodes:v8:" + id);
   if (!entry) return null;
   return { episodes: entry.data.episodes,
+    complete: entry.data.complete,
     expiresAt: entry.data.version === revision(id) ? entry.data.expiresAt : 0 };
 }
-export function saveEpisodes(id, episodes, ttl, version, expiresAt = Date.now() + ttl * 1000) {
+export function saveEpisodes(id, episodes, ttl, version, expiresAt = Date.now() + ttl * 1000, complete = false) {
   if (episodes.length && ttl > 0 && version === revision(id)) {
-    set("og:episodes:v8:" + id, { episodes, expiresAt, version }, ttl * 1000);
+    set("og:episodes:v8:" + id, { episodes, expiresAt, version, complete }, ttl * 1000);
   }
 }
 export function publishRecent(rows, history = false) {

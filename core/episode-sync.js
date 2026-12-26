@@ -120,7 +120,7 @@ export function syncRecent(force = false) {
       feed = publishRecent(rows) ? recentRows() : rows;
       if (!feed.length) feed = rows;
     }
-    nextCheck = Date.now() + (rows.length ? 300000 : 15000);
+    nextCheck = Date.now() + (rows.length ? 120000 : 15000);
     return feed;
   });
 }

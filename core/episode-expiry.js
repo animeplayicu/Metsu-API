@@ -8,7 +8,7 @@ export function episodeLifetime(events, latest, now = Date.now()) {
   for (const { number, at } of events) {
     if (!Number.isSafeInteger(number) || number <= latest || !Number.isFinite(at) || at <= 0) continue;
     if (at <= now) {
-      if (at >= now - DAY * 1000) next = Math.min(next, 120);
+      if (at >= now - DAY * 1000) next = Math.min(next, 60);
       continue;
     }
     const left = Math.floor((at - now) / 1000);

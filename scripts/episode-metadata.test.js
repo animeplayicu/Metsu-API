@@ -63,13 +63,13 @@ test("recent aliases paginate one feed, preserve prior rows on outage", async t 
   await syncRecent(true);
   const [a, headers] = await route("/v2/api/anime/recent?limit=2");
   const [b] = await route("/api/recent?page=2&per_page=2");
-  assert.match(headers, /max-age=30, s-maxage=300,/);
+  assert.match(headers, /max-age=30, s-maxage=120,/);
   for (const path of ["/recent", "/api/recent", "/api/anime/recent", "/v2/api/recent", "/v2/api/anime/recent"]) {
     const [, cache] = await route(path);
     assert.equal(cache, headers);
     assert.equal((await route(path + "?page=99"))[1], "no-store");
   }
-  Date.now.mock.mockImplementation(() => now + 240000);
+  Date.now.mock.mockImplementation(() => now + 60000);
   assert.match((await route("/recent"))[1], /s-maxage=60,/);
   assert.equal(a.total, 3);
   assert.equal(b.has_next_page, false);
@@ -121,7 +121,7 @@ test("airing tiers never exceed the earliest known release", () => {
   const now = Date.now();
   const event = seconds => ({ number: 8, at: now + seconds * 1000 });
   for (const [seconds, ttl] of [[518400,86400],[172800,43200],[25200,10800],
-      [7200,1800],[1200,300],[120,60],[17,17],[0.2,0],[-10,120]]) {
+      [7200,1800],[1200,300],[120,60],[17,17],[0.2,0],[-10,60]]) {
     assert.equal(episodeLifetime([event(seconds)], 7, now), ttl);
   }
   assert.equal(episodeLifetime([event(500000),event(9)],7,now),9);
@@ -146,7 +146,7 @@ test("route returns remaining TTL on cache hits and clamps browser to airing", a
   Date.now.mock.mockImplementation(() => now + 40000);
   assert.match((await route(path))[1], /max-age=5, s-maxage=5,/);
   Date.now.mock.mockImplementation(() => now + 46000);
-  assert.match((await route(path))[1], /s-maxage=120,/);
+  assert.match((await route(path))[1], /s-maxage=60,/);
 });
 
 test("complete finished list gets 30 days without schedule fetch", async t => {
@@ -155,11 +155,37 @@ test("complete finished list gets 30 days without schedule fetch", async t => {
   t.mock.method(Date,"now",()=>now);
   t.mock.method(globalThis,"fetch",async url => {
     if (url.includes("/series/")) return response({data:{anilistId:id,title:"Demo",status:"Finished",
-      episodes:{total:1},episodeList:[{number:1,thumbnail:"still",available:{sub:true}}]}});
+      episodes:{total:1},episodeList:[{number:1,thumbnail:"https://example.org/still",available:{sub:true}}]}});
     return response({});
   });
   assert.match((await route("/eps/"+id))[1], /max-age=30, s-maxage=2592000,/);
   assert.ok(!globalThis.fetch.mock.calls.some(c=>c.arguments[0].includes("schedule")));
+});
+
+test("exact episode uses ReAnime dub and incomplete sources cannot confirm a negative", async t => {
+  const id = 999079;
+  let loads = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url.includes("/series/")) return response({data:{anilistId:id,title:"Demo",status:"Finished",
+      episodeList:[1,2,3].map(number=>({number,available:{sub:true,dub:false}}))}});
+    if (url.includes("/search?")) return response({results:[{anilist_id:id,anime_id:"demo"}]});
+    if (url.includes("/anime/demo/episodes")) {
+      loads++;
+      return response({data:[{episode_number:1,subbed:true,dubbed:true},
+        {episode_number:2,subbed:true,dubbed:false},{episode_number:3,playable:false,dubbed:true}]});
+    }
+    return response({});
+  });
+  const [one] = await route("/api/anime/audio/"+id+"/1");
+  assert.equal(one.dub,true);
+  assert.equal(one.sources.reanime.dub,true);
+  const [two] = await route("/api/anime/audio/"+id+"/2");
+  assert.equal(two.dub,false);
+  assert.equal(two.dubKnown,true);
+  const [three,cache] = await route("/api/anime/audio/"+id+"/3");
+  assert.equal(three.dubKnown,false);
+  assert.match(cache,/s-maxage=30,/);
+  assert.equal(loads,1);
 });
 
 test("finished info, audio aliases and schedule use their own edge lifetimes", async t => {

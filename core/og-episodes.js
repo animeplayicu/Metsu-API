@@ -61,6 +61,17 @@ async function fetchJsonSafe(url, headers = {}, timeoutMs = 4500) {
 }
 
 async function fetchReanimeEpisodes(media) {
+  const key = "ree-episodes:" + media.id + ":" + revision(media.id);
+  return singleFlight(key, async () => {
+    const cached = await getAsync(key);
+    if (isFresh(cached)) return cached.data;
+    const rows = await requestReanimeEpisodes(media);
+    if (rows.length) await setAsync(key, rows, 60000);
+    return rows;
+  });
+}
+
+async function requestReanimeEpisodes(media) {
   const titles = [media?.title?.english, media?.title?.romaji, media?.title?.native].filter(Boolean);
   if (!titles.length) return [];
 
@@ -110,7 +121,7 @@ export async function getOgEpisodes(anilistId) {
   const result = await singleFlight("episodes:" + id + ":" + version, async () => {
     const cached = readEpisodes(id);
     if (cached?.expiresAt > Date.now()) {
-      return { episodes: cached.episodes, expiresAt: cached.expiresAt, cache: "HIT" };
+      return { episodes: cached.episodes, expiresAt: cached.expiresAt, complete: cached.complete, cache: "HIT" };
     }
     return loadEpisodes(id, version, cached?.episodes || []);
   });
@@ -223,10 +234,11 @@ async function loadEpisodes(id, version, previous) {
       pm?.description || old?.description ||
       "";
 
-    const still = pm?.thumbnail || "";
-    let img = re?.thumbnail || update?.still || az?.image || (still.startsWith("/") ? "https://anipm.pk" + still : still);
-    if (!img && tm?.image) img = tm.image;
-    if (!img) img = old?.img || fallbackArt;
+    const still = typeof pm?.thumbnail === "string" ? pm.thumbnail.trim() : "";
+    const pmImage = still.startsWith("/") ? "https://anipm.pk" + still : still;
+    const art = [re?.thumbnail, update?.still, az?.image, pmImage, tm?.image, old?.img, fallbackArt]
+      .filter(x => typeof x === "string" && /^https?:\/\//i.test(x.trim()) && URL.canParse(x));
+    const img = art[0] || fallbackArt;
 
     const airDate = az?.airDate || pm?.aired || re?.aired || old?.airDate || null;
     const airedAt = az?.airDateUtc || airDate || "";
@@ -263,8 +275,8 @@ async function loadEpisodes(id, version, previous) {
   const ttlSec = !usable ? 0 : complete ? THIRTY_DAYS_SEC :
     ongoing ? episodeLifetime(events, latest) : 60;
   const expiresAt = Date.now() + ttlSec * 1000;
-  if (ttlSec) saveEpisodes(id, episodes, ttlSec, version, expiresAt);
-  return { episodes, expiresAt, cache: ttlSec ? "MISS" : "STALE" };
+  if (ttlSec) saveEpisodes(id, episodes, ttlSec, version, expiresAt, complete);
+  return { episodes, expiresAt, complete, cache: ttlSec ? "MISS" : "STALE" };
 }
 
 export async function getAudioAvailability(anilistId, epNum = null, env) {
@@ -275,7 +287,7 @@ export async function getAudioAvailability(anilistId, epNum = null, env) {
 
   const ep = epNum !== null ? Math.max(1, Number(epNum) || 1) : null;
   const version = revision(id);
-  const cacheKey = `og:audio:v5:${id}:${version}:${ep || "all"}`;
+  const cacheKey = `og:audio:v6:${id}:${version}:${ep || "all"}`;
   return singleFlight(cacheKey, () => loadAudio(id, ep, version, cacheKey, env));
 }
 
@@ -285,10 +297,9 @@ async function loadAudio(id, ep, version, cacheKey, env) {
     return { ...cached.data, ttlSec: Math.max(0, Math.floor((cached.expiresAt - Date.now()) / 1000)) };
   }
 
-  const [series, anipm, flix] = await Promise.all([
+  const [series, anipm] = await Promise.all([
     partnerMedia(id),
     aniPmEpisodes(id),
-    ep ? getFlixCatalog(id, ep, env, 4500).catch(() => null) : null,
   ]);
   const flags = new Map();
   function record(n, sub, dub) {
@@ -311,32 +322,45 @@ async function loadAudio(id, ep, version, cacheKey, env) {
   if (fresh || (!series && !anipm && saved)) {
     for (const e of saved.episodes) record(e.ep_num, e.sub, e.dub);
   }
-  let media = series;
-  if (!ep && !fresh) {
-    media ||= await getMedia(id).catch(() => null);
-    for (const e of media ? await fetchReanimeEpisodes(media) : []) {
-      if (e.playable !== false && !(Date.parse(e.aired) > Date.now())) record(e.episode_number, e.subbed, e.dubbed);
-    }
+  const needLookup = ep ? !flags.get(ep)?.sub || !flags.get(ep)?.dub : !fresh;
+  const flixLookup = ep && needLookup ? getFlixCatalog(id, ep, env, 4500).catch(() => null) : null;
+  const media = series || (needLookup ? await getMedia(id).catch(() => null) : null);
+  const reRows = needLookup && media ? await fetchReanimeEpisodes(media) : [];
+  let reSubbed = false, reDubbed = false, reKnown = false;
+  for (const e of reRows) {
+    if (!e || e.playable === false || Date.parse(e.aired) > Date.now()) continue;
+    if (ep && Number(e.episode_number) !== ep) continue;
+    record(e.episode_number, e.subbed, e.dubbed);
+    reSubbed ||= e.subbed === true;
+    reDubbed ||= e.dubbed === true;
+    reKnown ||= typeof e.dubbed === "boolean";
   }
   for (const r of recentFor(id)) record(r.epNum, r.sub, r.dub);
+  const flix = await flixLookup;
   const all = [...flags.values()];
   const reSub = all.filter(e => e.sub).length;
   const reDub = all.filter(e => e.dub).length;
   const types = new Set((Array.isArray(flix?.servers) ? flix.servers : [])
     .map(s => String(s?.dataType || "").toLowerCase().replace(/^s-/, "")));
   const reanimeCheck = {
-    sub: ep ? types.has("sub") : reSub > 0,
-    dub: ep ? types.has("dub") : reDub > 0,
+    sub: reSubbed || types.has("sub"),
+    dub: reDubbed || types.has("dub"),
   };
   const sub = anipmSub || reanimeCheck.sub || !!flags.get(ep)?.sub;
   const dub = anipmDub || reanimeCheck.dub || !!flags.get(ep)?.dub;
   let ttlSec = 0;
-  if ((sub || dub) && (series || anipm || flix || fresh)) {
+  const pmKnown = ep && (series?.episodeList?.some(e => Number(e.number) === ep &&
+    !(Date.parse(e.aired) > Date.now()) && typeof e.available?.dub === "boolean") ||
+    (Array.isArray(anipm?.episodes) && anipm.episodes.some(e => Number(e.number) === ep &&
+      !(Date.parse(e.aired) > Date.now()) && typeof e.dub === "boolean")));
+  const dubKnown = dub || Boolean(pmKnown && (reKnown || types.has("sub")));
+  if ((sub || dub) && (series || anipm || flix || fresh || reRows.length)) {
     const status = String(media?.status || anipm?.status || "").toUpperCase();
     if (status === "FINISHED") ttlSec = 7 * 86400;
     else if (["RELEASING", "ONGOING", "AIRING"].includes(status)) {
       ttlSec = await audioLifetime(id, media, flags);
     } else ttlSec = 300;
+    if (ep && (!sub || !dub)) ttlSec = Math.min(ttlSec, dubKnown ? 300 : 30);
     if (revision(id) !== version) ttlSec = 0;
   }
 
@@ -344,6 +368,7 @@ async function loadAudio(id, ep, version, cacheKey, env) {
     ? {
         anilistId: id,
         episode: ep,
+        dubKnown,
         sub,
         dub,
         sources: {
