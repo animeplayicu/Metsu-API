@@ -1,4 +1,5 @@
 import { playbackAttempt } from "./playback-health.js";
+import { readCard, revision, singleFlight } from "./episode-store.js";
 import { recentTtl, partnerMedia } from "./episode-sync.js";
 import { getFlixCatalog } from "./flix-catalog.js";
 import aniyanHandler from "../providers/aniyan.js";
@@ -130,16 +131,20 @@ function normalizeSkips(data) {
 }
 
 export async function serverStatus(id, lookup = getMedia, backup = partnerMedia) {
-  const media = await lookup(id).catch(() => null);
-  if (media?.status && media._statusConfirmed !== false) return media.status.toUpperCase();
-  const cacheKey = "server-status:v1:" + id;
-  const hit = await getAsync(cacheKey);
-  if (isFresh(hit)) return hit.data;
-  const other = await backup(id).catch(() => null);
-  if (!other?.status) return "";
-  const status = other.status.toUpperCase();
-  await setAsync(cacheKey, status, 900000);
-  return status;
+  const key = "server-status:v2:" + id + ":" + revision(id);
+  return singleFlight(key, async () => {
+    const card = readCard(id);
+    if (card?.status && card._statusConfirmed !== false) return card.status.toUpperCase();
+    const hit = await getAsync(key);
+    if (isFresh(hit)) return hit.data;
+    const media = await lookup(id).catch(() => null);
+    const resolved = media?.status && media._statusConfirmed !== false
+      ? media : await backup(id).catch(() => null);
+    if (!resolved?.status || resolved._statusConfirmed === false) return "";
+    const status = resolved.status.toUpperCase();
+    await setAsync(key, status, 900000);
+    return status;
+  });
 }
 
 const failureStage = Symbol("failureStage");

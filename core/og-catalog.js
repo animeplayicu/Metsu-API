@@ -478,6 +478,10 @@ export async function getOgAnimeInfo(anilistId) {
   if (!Number.isFinite(id) || id <= 0) return { info: null, ttlSec: 60 };
 
   const cacheKey = `og:info:v4:${id}:${revision(id)}`;
+  return singleFlight(cacheKey, () => loadAnimeInfo(id, cacheKey));
+}
+
+async function loadAnimeInfo(id, cacheKey) {
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) {
     return { info: cached.data.info, ttlSec: Math.max(0, Math.floor((cached.expiresAt - Date.now()) / 1000)) };

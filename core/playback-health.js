@@ -1,7 +1,7 @@
 const pending = new Map();
 const failures = new Map();
 const limits = new Map();
-const managed = new Set(["bee", "meg", "ree", "kite"]);
+const managed = new Set(["bee", "meg", "ree", "kite", "sun", "pam", "gg", "cloud"]);
 
 function remember(map, key, value) {
   if (!map.has(key) && map.size >= 512) map.delete(map.keys().next().value);

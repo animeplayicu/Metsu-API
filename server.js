@@ -31,7 +31,13 @@ async function nodeToRequest(req, signal) {
 const server = http.createServer(async (req, res) => {
   const pathname = req.url.split("?")[0];
   // Proxy queries can contain signed media URLs and playlist keys.
-  console.log(`→ ${req.method} ${pathname}`);
+  if (pathname === "/proxy" || pathname.startsWith("/proxy/")) {
+    res.once("finish", () => {
+      if (res.statusCode >= 400) console.warn("[proxy]", req.method, res.statusCode);
+    });
+  } else {
+    console.log(`→ ${req.method} ${pathname}`);
+  }
   if (pathname === "/sync/anikoto") {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "application/json");
@@ -99,12 +105,13 @@ process.on("unhandledRejection", (reason) => {
 });
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
-setInterval(() => {
+const syncEnabled = process.env.ANIKOTO_AUTO_SYNC?.toLowerCase() !== "false";
+if (syncEnabled) setInterval(() => {
   console.log("[Scheduler] ⏰ Running 6-hour scheduled Anikoto Auto-Sync on VPS...");
   runAutoSync(25).catch((err) => console.error("[Scheduler] Sync error:", err.message));
 }, SIX_HOURS_MS);
 
 server.listen(PORT, () => {
   console.log(`Metsu dev server → http://localhost:${PORT}`);
-  console.log(`[Scheduler] 6-hour Anikoto Auto-Sync is active.`);
+  console.log("[Scheduler] 6-hour Anikoto Auto-Sync", syncEnabled ? "active" : "disabled");
 });
