@@ -47,8 +47,8 @@ const SERVER_META = {
   cloud: { id: "cloud",   name: "cloud", tip: "Embed Player, Soft Sub, DL" },
 };
 
-const ORDER_RELEASING = ["ree", "bee", "pam", "sun", "meg", "cloud"];
-const ORDER_FINISHED  = ["bee", "sun", "pam", "ree", "meg", "cloud"];
+const ORDER_RELEASING = ["ree", "pam", "sun", "gg", "cloud"];
+const ORDER_FINISHED  = ["sun", "pam", "ree", "gg", "cloud"];
 
 function normalizeServerKey(raw) {
   const s = String(raw || "").toLowerCase().trim();
@@ -480,7 +480,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     if (reqServer !== "auto" && !Object.hasOwn(SERVER_META, reqServer)) {
       return jsonWithHeaders({ error: "Unknown server", sources: [] }, 404, { "Cache-Control": "no-store" });
     }
-    const version = reqServer === "auto" ? "v7" : reqServer === "ree" ? "v4" : "v2";
+    const version = reqServer === "auto" ? "v9" : reqServer === "ree" ? "v4" : "v2";
     const cacheKey = `og:oppai:${version}:${id}:${ep}:${audio}:${reqServer}`;
     const cached = await getAsync(cacheKey);
     const isStalePam = reqServer === "pam" && !String(cached?.data?.sources?.[0]?.url || "").includes("m3u8");
