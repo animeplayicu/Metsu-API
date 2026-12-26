@@ -1,4 +1,5 @@
 import { catalogResponse } from "../core/flix-catalog.js";
+import { singleFlight } from "../core/episode-store.js";
 import { selectHls } from "./reanime-sources.js";
 const __name = (fn, _) => fn;
 import { getMedia } from '../core/anilist.js';
@@ -211,6 +212,12 @@ async function handleEpisodes3(anilistId, url) {
 }
 __name(handleEpisodes3, "handleEpisodes");
 async function resolveStream3(anilistId, audio, ep, env) {
+  // Watch JSON and direct stream routes can arrive together for the same episode.
+  return singleFlight("ree:resolve:" + anilistId + ":" + audio + ":" + ep,
+    () => resolveUncachedStream(anilistId, audio, ep, env));
+}
+
+async function resolveUncachedStream(anilistId, audio, ep, env) {
   const secret = env?.PROXY_SECRET || globalThis.process?.env?.PROXY_SECRET;
   return selectHls(anilistId, ep, audio, async (server, signal, catalogHost) => {
     const variant = new URL(server.dataLink).searchParams.get("v");

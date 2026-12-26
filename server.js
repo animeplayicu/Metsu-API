@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { episodeTransfer } from "./core/episode-transfer.js";
 import { timingSafeEqual } from "node:crypto";
 import { serveRequest, sendBody } from "./core/media-delivery.js";
 import http from "node:http";
@@ -77,7 +78,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ error: "Forbidden: Unauthorized domain" }));
     }
 
-    const response = await serveRequest(request, r => worker.fetch(r, process.env));
+    const response = await episodeTransfer(request, await serveRequest(request, r => worker.fetch(r, process.env)));
     if (res.destroyed) return response.body?.cancel().catch(() => {});
 
     res.statusCode = response.status;

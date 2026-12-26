@@ -368,13 +368,15 @@ async function enrichFallbackInfo(anilistId, m, baseInfo) {
     malId = Number(mapRes?.mappings?.mal_id) || 0;
   }
 
+  const recommendations = id => fetchMetaJson(`https://api.jikan.moe/v4/anime/${id}/recommendations`, 2500);
+  const pendingRecs = malId ? recommendations(malId) : null;
   const reanime = await reanimePromise;
   if (!malId && reanime?.mal_id) malId = Number(reanime.mal_id) || 0;
 
   const needJikanFull = !reanime;
   const [jikanRecs, jikanFull, jikanChars] = malId
     ? await Promise.all([
-        fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/recommendations`, 2500),
+        pendingRecs ?? recommendations(malId),
         needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/full`, 3500) : Promise.resolve(null),
         needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/characters`, 3500) : Promise.resolve(null),
       ])

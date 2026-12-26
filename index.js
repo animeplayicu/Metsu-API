@@ -18,6 +18,7 @@ import { getEpisodesResponse, getFilteredEpisodesResponse } from "./core/episode
 import { resolveProviders }         from "./core/episode-strategy.js";
 import { getAsync, setAsync, isFresh, mapTTL, WATCH_TTL, _CACHE_ENABLED } from "./core/smartcache.js";
 import proxyHandler, { signProxyUrl } from "./proxy/_worker.js";
+import { watchLifetime } from "./core/watch-cache.js";
 import { isDomainAllowed, validateRequestOrigin, getCorsHeaders } from "./core/auth-origins.js";
 import { handleOgRoutes } from "./core/og-routes.js";
 
@@ -50,7 +51,7 @@ async function signJsonResponse(response, secret) {
     const signed = await signProxyUrlsDeep(data, secret);
     const headers = new Headers(response.headers);
     headers.delete("content-length");
-    return new Response(JSON.stringify(signed, null, 2), {
+    return new Response(JSON.stringify(signed), {
       status: response.status,
       statusText: response.statusText,
       headers,
@@ -81,7 +82,18 @@ function rewriteRequest(request, newPath) {
 const watchInflight = new Map();
 const SIGNED_STREAM_WATCH_TTL = 15 * 60_000; // 15 minutes fresh cache
 
-async function cachedWatch(cacheKey, handlerFn, ttl = WATCH_TTL) {
+export async function cachedWatch(cacheKey, handlerFn, ttl = WATCH_TTL) {
+  const response = await resolveCachedWatch(cacheKey, handlerFn, ttl);
+  // Legacy provider responses may carry their own TTL even on errors.
+  const headers = new Headers(response.headers);
+  headers.delete("CDN-Cache-Control");
+  headers.delete("Cloudflare-CDN-Cache-Control");
+  headers.set("Cache-Control", "no-store");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+async function resolveCachedWatch(cacheKey, handlerFn, ttl) {
+  cacheKey = "bounded:" + cacheKey;
   const entry = await getAsync(cacheKey);
   if (entry && isFresh(entry)) return json(entry.data);
 
@@ -98,7 +110,8 @@ async function cachedWatch(cacheKey, handlerFn, ttl = WATCH_TTL) {
       try {
         const data = await response.clone().json();
         if (data?.stream_url || (Array.isArray(data?.streams) && data.streams.length > 0)) {
-          await setAsync(cacheKey, data, ttl);
+          const lifetime = watchLifetime(data, ttl);
+          if (lifetime > 0) await setAsync(cacheKey, data, lifetime);
         }
       } catch {}
     }

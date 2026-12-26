@@ -35,6 +35,7 @@ import flicxHandler from "../providers/flicx.js";
 import strmcxHandler from "../providers/strmcx.js";
 import anipmHandler from "../providers/anipm.js";
 import { getAsync, setAsync, isFresh, WATCH_TTL } from "./smartcache.js";
+import { watchLifetime, watchEdgeSeconds } from "./watch-cache.js";
 
 const SERVER_META = {
   aniyan: { id: "aniyan", name: "AniYan", tip: "Multi Quality" },
@@ -295,6 +296,11 @@ function cdnCacheHeaders(edgeSec, browserSec = 300, swrSec = 600) {
   };
 }
 
+function watchResponse(data, remaining) {
+  const seconds = watchEdgeSeconds(data.server, remaining);
+  return jsonWithHeaders(data, 200, seconds ? cdnCacheHeaders(seconds, 30, 0) : { "Cache-Control": "no-store" }, 0);
+}
+
 function jsonWithHeaders(data, status = 200, extraHeaders = {}, indent = 2) {
   return new Response(JSON.stringify(data, null, indent), {
     status,
@@ -499,13 +505,12 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       return jsonWithHeaders({ error: "Unknown server", sources: [] }, 404, { "Cache-Control": "no-store" });
     }
     const version = reqServer === "auto" ? "v9" : reqServer === "ree" ? "v4" : "v2";
-    const cacheKey = `og:oppai:${version}:${id}:${ep}:${audio}:${reqServer}`;
+    const cacheKey = `og:oppai:bounded:${version}:${url.origin}:${id}:${ep}:${audio}:${reqServer}`;
     const cached = await getAsync(cacheKey);
     const isStalePam = reqServer === "pam" && !String(cached?.data?.sources?.[0]?.url || "").includes("m3u8");
     const isStaleRee = reqServer === "ree" && !String(cached?.data?.sources?.[0]?.url || "").includes("pref_audio=");
     if (cached && cached.data?.server !== "bee" && isFresh(cached) && !isStalePam && !isStaleRee && reqServer !== "meg" && !["meg", "aniyan"].includes(cached.data.server)) {
-      if (cached.data.server === "ree") return jsonWithHeaders(cached.data, 200, { "Cache-Control": "no-store" });
-      return jsonWithHeaders(cached.data, 200, cdnCacheHeaders(600, 300, 300));
+      return watchResponse(cached.data, cached.expiresAt - Date.now());
     }
 
     for (const key of order) {
@@ -517,10 +522,10 @@ export async function handleOgRoutes(request, env, rawPath, url) {
         const result = await attempt;
         if (result && result.sources?.length) {
           if ((reqServer === "auto" && key !== order[0]) || key === "bee" || key === "meg" || key === "aniyan") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
-          const ttl = key === "ree" ? 60_000 : WATCH_TTL;
-          await setAsync(cacheKey, result, ttl);
-          if (key === "ree") return jsonWithHeaders(result, 200, { "Cache-Control": "no-store" });
-          return jsonWithHeaders(result, 200, cdnCacheHeaders(600, 300, 300));
+          const ttl = watchLifetime(result, key === "ree" ? 60_000 : WATCH_TTL);
+          const until = Date.now() + ttl;
+          if (ttl > 0) await setAsync(cacheKey, result, ttl);
+          return watchResponse(result, until - Date.now());
         }
         throw providerError("empty-sources");
       } catch (error) {
