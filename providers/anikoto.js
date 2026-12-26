@@ -1,7 +1,7 @@
 import { partnerMedia } from "../core/episode-sync.js";
 import { providerGet } from "../core/provider-request.js";
 import { cachedHls, embedId, resolveHls, validatePlaylist } from "./anikoto-hls.js";
-import { signProxyUrl, getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
+import { signProxyUrl, getWreqFetch, fetchViaWarp, fetchViaCfRelay } from "../proxy/_worker.js";
 import { readCatalog, updateCatalog } from "../core/anikoto-store.js";
 import { getMedia } from '../core/anilist.js';
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
@@ -39,6 +39,12 @@ async function httpGet(url, headers = {}) {
       try {
         const wRes = await wreq(url, { method: "GET", headers: reqHeaders, redirect: "follow", signal });
         if (wRes.ok) res = wRes;
+      } catch {}
+    }
+    if (!res.ok) {
+      try {
+        const warpRes = await fetchViaWarp(url, { method: "GET", headers: reqHeaders, signal });
+        if (warpRes && warpRes.ok) res = warpRes;
       } catch {}
     }
     if (!res.ok) {

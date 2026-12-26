@@ -1,7 +1,7 @@
 import { limited, observeLimit } from "../core/playback-health.js";
 import { providerGet, failureSummary } from "../core/provider-request.js";
 import { extractMegaPlayDetails } from "../extractors/megaplay.js";
-import { getWreqFetch, fetchViaCfRelay, isTargetUrlSafe } from "../proxy/_worker.js";
+import { getWreqFetch, fetchViaWarp, fetchViaCfRelay, isTargetUrlSafe } from "../proxy/_worker.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const ref = "https://megaplay.buzz/";
@@ -42,6 +42,12 @@ export async function fetchWithCfFallback(url, options = {}) {
       if (wRes.ok && !/html/i.test(wCt)) return wRes;
     } catch {}
   }
+
+  try {
+    const warpRes = await fetchViaWarp(target, { method: options.method || "GET", headers: wreqHdrs, signal });
+    const warpCt = (warpRes?.headers?.get?.("content-type") || "").toLowerCase();
+    if (warpRes && warpRes.ok && !/html/i.test(warpCt)) return warpRes;
+  } catch {}
 
   try {
     const rRes = await fetchViaCfRelay(target, options.method || "GET", hdrObj.Referer || hdrObj.referer || "", UA, undefined, undefined, signal);

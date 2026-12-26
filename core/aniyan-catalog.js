@@ -1,7 +1,7 @@
 import { providerGet } from "./provider-request.js";
 import { getMedia } from "./anilist.js";
 import { readCatalog, updateCatalog } from "./anikoto-store.js";
-import { getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
+import { getWreqFetch, fetchViaWarp, fetchViaCfRelay } from "../proxy/_worker.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
@@ -20,6 +20,12 @@ export async function aniyanData(path) {
       try {
         const wRes = await wreq(targetUrl, { method: "GET", headers: reqHeaders, redirect: "follow", signal });
         if (wRes.ok || wRes.status === 404) r = wRes;
+      } catch {}
+    }
+    if (!r.ok && r.status !== 404) {
+      try {
+        const warpRes = await fetchViaWarp(targetUrl, { method: "GET", headers: reqHeaders, signal });
+        if (warpRes && (warpRes.ok || warpRes.status === 404)) r = warpRes;
       } catch {}
     }
     if (!r.ok && r.status !== 404) {

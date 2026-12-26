@@ -1,5 +1,5 @@
 import { providerGet } from "../core/provider-request.js";
-import { signProxyUrl, getWreqFetch, fetchViaCfRelay } from "../proxy/_worker.js";
+import { signProxyUrl, getWreqFetch, fetchViaWarp, fetchViaCfRelay } from "../proxy/_worker.js";
 
 const SITE = "https://fli.cx";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
@@ -36,6 +36,12 @@ async function fetchFlicxSources(anilistId, ep, audio) {
       try {
         const wRes = await wreq(apiUrl, { method: "GET", headers: reqHeaders, redirect: "follow", signal });
         if (wRes.ok) res = wRes;
+      } catch {}
+    }
+    if (!res.ok) {
+      try {
+        const warpRes = await fetchViaWarp(apiUrl, { method: "GET", headers: reqHeaders, signal });
+        if (warpRes && warpRes.ok) res = warpRes;
       } catch {}
     }
     if (!res.ok) {

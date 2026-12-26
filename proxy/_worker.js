@@ -205,8 +205,37 @@ export async function getWreqFetch() {
 
 // In-memory cache for fast-path 302 redirects (e.g. AnimeGG -> vidcache storage origins)
 const redirectCache = new Map();
-// Short cooldown cache for hosts blocked by origin VPS IP (e.g. fernbucket / lostdreamland -> CF relay)
+// Short cooldown cache for hosts blocked by origin VPS IP (e.g. fernbucket / lostdreamland -> CF relay / WARP)
 const relayCooldownCache = new Map();
+const warpCooldownCache = new Map();
+
+export function getOutboundProxyUrl(env) {
+  const raw =
+    env?.OUTBOUND_PROXY_URL ||
+    (typeof process !== "undefined" ? process.env?.OUTBOUND_PROXY_URL : "") ||
+    "";
+  return String(raw).trim();
+}
+
+export async function fetchViaWarp(targetHref, options = {}, env = {}) {
+  if (typeof caches !== "undefined") return null;
+  const outboundProxy = getOutboundProxyUrl(env);
+  if (!outboundProxy) return null;
+  const wreq = await getWreqFetch().catch(() => null);
+  if (!wreq) return null;
+  const wreqHeaders = { ...(options.headers || {}) };
+  delete wreqHeaders["User-Agent"];
+  delete wreqHeaders["user-agent"];
+  return wreq(targetHref, {
+    method: options.method || "GET",
+    headers: wreqHeaders,
+    ...(options.body ? { body: options.body } : {}),
+    redirect: "follow",
+    signal: options.signal || AbortSignal.timeout(12000),
+    session: "warp",
+    proxy: outboundProxy,
+  });
+}
 
 export async function fetchViaCfRelay(targetHref, method, referer, userAgent, range, env, signal) {
   const relayBase = (env?.CF_PROXY_RELAY || (typeof process !== "undefined" ? process.env?.CF_PROXY_RELAY : "") || "").trim();
@@ -904,9 +933,31 @@ async function handleRequest(request, env = {}, ctx = null) {
   let relayResponse;
   const wreq = await getWreqFetch();
 
-  // If this CDN host recently blocked direct VPS IP, go directly via CF relay first
+  // If this CDN host recently blocked direct VPS IP, go directly via WARP / CF relay first
+  const warpCooldownUntil = warpCooldownCache.get(hostLow) || 0;
+  if (
+    typeof caches === "undefined" &&
+    warpCooldownUntil > Date.now() &&
+    getOutboundProxyUrl(env)
+  ) {
+    try {
+      const warpRes = await fetchViaWarp(
+        activeFetchUrl,
+        { method: request.method, headers: Object.fromEntries(upstreamHeaders.entries()) },
+        env
+      );
+      if (warpRes) {
+        const warpCt = (warpRes.headers.get("content-type") || "").toLowerCase();
+        if (warpRes.ok && !warpCt.includes("application/json") && !warpCt.includes("text/html")) {
+          upstreamResponse = warpRes;
+        }
+      }
+    } catch {}
+  }
+
   const cooldownUntil = isBlockedFlixCdn ? (relayCooldownCache.get(hostLow) || 0) : 0;
   if (
+    !upstreamResponse &&
     typeof caches === "undefined" &&
     cooldownUntil > Date.now() &&
     !hostLow.includes("workers.dev")
@@ -1001,7 +1052,7 @@ async function handleRequest(request, env = {}, ctx = null) {
 
   let rawContentType = (upstreamResponse.headers.get("content-type") || "").toLowerCase();
 
-  // If upstream returned 403/404 or HTML challenge when expecting media, retry once with wreq or CF Worker relay
+  // If upstream returned 403/502/503 or HTML challenge when expecting media, retry via wreq (direct), then WARP proxy
   if (
     wreq &&
     !isCfHost &&
@@ -1009,6 +1060,8 @@ async function handleRequest(request, env = {}, ctx = null) {
   ) {
     try {
       const headersObj = Object.fromEntries(upstreamHeaders.entries());
+      delete headersObj["user-agent"];
+      delete headersObj["User-Agent"];
       const retryRes = await wreq(targetUrl.href, {
         method: request.method,
         headers: headersObj,
@@ -1018,6 +1071,36 @@ async function handleRequest(request, env = {}, ctx = null) {
       if (retryRes.status === 200 && !retryContentType.includes("text/html")) {
         upstreamResponse = retryRes;
         rawContentType = retryContentType;
+      }
+    } catch {}
+  }
+
+  // Fallback via OUTBOUND_PROXY_URL (Cloudflare WARP) when VPS IP is blocked/rate-limited
+  if (
+    typeof caches === "undefined" &&
+    getOutboundProxyUrl(env) &&
+    (
+      [403, 502, 503].includes(upstreamResponse.status) ||
+      (isBlockedFlixCdn && upstreamResponse.status === 404) ||
+      (upstreamResponse.status === 200 && rawContentType.includes("text/html"))
+    )
+  ) {
+    try {
+      const warpRes = await fetchViaWarp(
+        activeFetchUrl,
+        { method: request.method, headers: Object.fromEntries(upstreamHeaders.entries()) },
+        env
+      );
+      if (warpRes) {
+        const warpCt = (warpRes.headers.get("content-type") || "").toLowerCase();
+        if (warpRes.ok && !warpCt.includes("application/json") && !warpCt.includes("text/html")) {
+          upstreamResponse = warpRes;
+          rawContentType = warpCt;
+          warpCooldownCache.set(hostLow, Date.now() + 300_000);
+          if (warpCooldownCache.size > 100) {
+            warpCooldownCache.delete(warpCooldownCache.keys().next().value);
+          }
+        }
       }
     } catch {}
   }

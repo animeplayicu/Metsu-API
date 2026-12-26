@@ -1,15 +1,25 @@
 const sessions = new Map();
 
-function sessionKey(name, browser, os) {
-  return `${name}:${browser}:${os}`;
+export function getOutboundProxyUrl(env) {
+  const raw =
+    env?.OUTBOUND_PROXY_URL ||
+    (typeof process !== "undefined" ? process.env?.OUTBOUND_PROXY_URL : "") ||
+    "";
+  return String(raw).trim();
 }
 
-async function getSession(name, browser, os) {
-  const key = sessionKey(name, browser, os);
+function sessionKey(name, browser, os, proxy) {
+  return `${name}:${browser}:${os}:${proxy || "direct"}`;
+}
+
+async function getSession(name, browser, os, proxy) {
+  const key = sessionKey(name, browser, os, proxy);
   let current = sessions.get(key);
   if (!current) {
     current = import("wreq-js")
-      .then(({ createSession }) => createSession({ browser, os }))
+      .then(({ createSession }) =>
+        createSession(proxy ? { browser, os, proxy } : { browser, os })
+      )
       .catch((error) => {
         sessions.delete(key);
         throw error;
@@ -24,10 +34,11 @@ export async function wreqFetch(url, options = {}) {
     session = "default",
     browser = "chrome_149",
     os = "windows",
+    proxy = "",
     warm = [],
     ...request
   } = options;
-  const client = await getSession(session, browser, os);
+  const client = await getSession(session, browser, os, proxy);
   for (const item of warm) {
     await client.fetch(item.url, {
       method: item.method ?? "GET",
