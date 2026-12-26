@@ -14,6 +14,7 @@ import { recentPage, moreRecent, partnerMedia, partner } from "./episode-sync.js
 import { getAsync, setAsync, isFresh } from "./smartcache.js";
 import { getAnimeViewsMap } from "./views.js";
 import { encodeOgId } from "./og-id.js";
+import { resolveMalLinks } from "./mal-links.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const ANILIST_GQL = "https://graphql.anilist.co";
@@ -343,7 +344,6 @@ async function fetchMalUserRecs(malId) {
       const img = (imgMatch?.[1] || imgMatch?.[2] || "").replace("/r/50x70/", "/").replace(/&amp;/g, "&");
       const title = m[2].trim().replace(/&amp;/g, "&").replace(/&#0?39;/g, "'").replace(/&quot;/g, '"');
       out.push({
-        id: String(recMalId),
         mal_id: recMalId,
         type: "anime",
         title: { english: title, romaji: title, native: "" },
@@ -407,7 +407,8 @@ async function enrichFallbackInfo(anilistId, m, baseInfo) {
         .map((r) => {
           const aid = Number(r.anilist_id || r.id) || null;
           return {
-            id: aid ? encodeOgId(aid) : String(r.mal_id || ""),
+            id: aid ? encodeOgId(aid) : null,
+            mal_id: r.mal_id,
             anilist_id: aid,
             relationType: r.relation_type || r.relationType || "RELATED",
             format: r.format || "TV",
@@ -432,7 +433,6 @@ async function enrichFallbackInfo(anilistId, m, baseInfo) {
         (rel.entry || [])
           .filter((e) => e.type === "anime")
           .map((e) => ({
-            id: String(e.mal_id),
             mal_id: e.mal_id,
             anilist_id: null,
             relationType: String(rel.relation || "RELATED").toUpperCase().replace(/\s+/g, "_"),
@@ -459,7 +459,6 @@ async function enrichFallbackInfo(anilistId, m, baseInfo) {
       if (!e?.mal_id) return null;
       const img = e.images?.jpg?.large_image_url || e.images?.jpg?.image_url || e.images?.webp?.large_image_url || "";
       return {
-        id: String(e.mal_id),
         mal_id: Number(e.mal_id),
         type: "anime",
         title: { english: e.title, romaji: e.title, native: "" },
@@ -573,6 +572,8 @@ async function loadAnimeInfo(id, cacheKey) {
 
   if (!data?.Media) {
     await enrichFallbackInfo(id, m, info).catch(() => {});
+    info.recommendations = await resolveMalLinks(info.recommendations);
+    info.relations = await resolveMalLinks(info.relations);
     ttlSec = (info.recommendations.length || info.characters.length) ? 300 : 60;
   }
   await setAsync(cacheKey, { info, ttlSec }, ttlSec * 1000);
