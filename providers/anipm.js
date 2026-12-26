@@ -83,16 +83,21 @@ async function bootstrap(series, episode, audio) {
   return requestJson(url.href);
 }
 
-async function resolveSeries(anilistId, ctx = {}) {
+export async function resolvePamSeries(anilistId, ctx = {}, services = {}) {
+  const metadata = services.getMedia || getMedia;
+  const partner = services.requestJson || requestJson;
+  const load = services.bootstrap || bootstrap;
   const key = `np:match2:anipm:${anilistId}`;
   const cached = get(key);
-  if (isFresh(cached)) return cached.data;
-  const media = ctx.media ?? await getMedia(anilistId).catch(() => null);
-
-  // 1. Fast-Path: Direct Partner API lookup by AniList ID (1 API call)
+  if (isFresh(cached)) return { series: cached.data };
+  // Independent lookups. Always verify the selected series before caching it.
+  const partnerUrl = new URL(`/api/partner/v1/series/${encodeURIComponent(anilistId)}`, SITE);
+  const [media, partnerData] = await Promise.all([
+    ctx.media ?? metadata(anilistId).catch(() => null),
+    partner(partnerUrl.href).catch(() => null)
+  ]);
   try {
-    const partnerUrl = new URL(`/api/partner/v1/series/${encodeURIComponent(anilistId)}`, SITE);
-    const partnerData = await requestJson(partnerUrl.href);
+    if (!partnerData) throw new Error("Partner unavailable");
     const seriesUrl = partnerData?.data?.url;
     const match = seriesUrl?.match(/-(\d+)-[a-z0-9]+$/);
     const internalId = match ? match[1] : null;
@@ -113,7 +118,7 @@ async function resolveSeries(anilistId, ctx = {}) {
 
     for (const candidate of candidatesToTry) {
       try {
-        const data = await bootstrap(candidate, 1, "sub");
+        const data = await load(candidate, 1, "sub");
         const core = verifyBootstrap(data, media, anilistId);
         const episodes = Array.isArray(core.episodes) ? core.episodes : [];
         if (episodes.length) {
@@ -124,7 +129,7 @@ async function resolveSeries(anilistId, ctx = {}) {
             packages: data.anipmPackages?.episodes ?? data.packages?.episodes ?? {},
           };
           set(key, series, SHOW_IDENTITY_TTL);
-          return series;
+          return { series, media, firstSub: data };
         }
       } catch {}
     }
@@ -165,7 +170,7 @@ async function resolveSeries(anilistId, ctx = {}) {
   for (const candidate of candidates.values()) {
     for (const episode of [1]) {
       try {
-        const data = await bootstrap(candidate, episode, "sub");
+        const data = await load(candidate, episode, "sub");
         const core = verifyBootstrap(data, media);
         const episodes = Array.isArray(core.episodes) ? core.episodes : [];
         const series = {
@@ -176,7 +181,7 @@ async function resolveSeries(anilistId, ctx = {}) {
         };
         if (!episodes.length) continue;
         set(key, series, SHOW_IDENTITY_TTL);
-        return series;
+        return { series, media, firstSub: data };
       } catch {}
     }
   }
@@ -216,8 +221,7 @@ function episodeList(anilistId, series, audio, ctx) {
 }
 
 export async function getEpisodes(anilistId, ctx = {}) {
-  const media = ctx.media ?? await getMedia(anilistId).catch(() => null);
-  const series = await resolveSeries(anilistId, { ...ctx, media });
+  const { series } = await resolvePamSeries(anilistId, ctx);
   const sub = episodeList(anilistId, series, "sub", ctx);
   const dub = episodeList(anilistId, series, "dub", ctx);
   if (!sub.length && !dub.length) throw new Error(`Ani.pm has no episodes for AniList ${anilistId}`);
@@ -278,9 +282,13 @@ async function getChannelUrl(series, episode, audio, channel) {
 }
 
 async function handleWatch(anilistId, audio, epNum, ctx = {}) {
-  const media = ctx.media ?? await getMedia(anilistId).catch(() => null);
-  const series = await resolveSeries(anilistId, { ...ctx, media });
-  const initial = await bootstrap(series, epNum, audio);
+  const resolved = await resolvePamSeries(anilistId, ctx);
+  const { series, firstSub } = resolved;
+  const [media, initial] = await Promise.all([
+    Object.hasOwn(resolved, "media") ? resolved.media : ctx.media ?? getMedia(anilistId).catch(() => null),
+    Number(epNum) === 1 && audio === "sub" && firstSub?.settlarSelection
+      ? firstSub : bootstrap(series, epNum, audio)
+  ]);
   const core = verifyBootstrap(initial, media, anilistId);
   const episodes = Array.isArray(core.episodes) ? core.episodes : series.episodes;
   const providerEpisode = episodes.find((item) => episodeNumber(item) === Number(epNum));
