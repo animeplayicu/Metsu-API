@@ -961,7 +961,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     try {
       const warpRes = await fetchViaWarp(
         activeFetchUrl,
-        { method: request.method, headers: Object.fromEntries(upstreamHeaders.entries()) },
+        { method: request.method, signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]), headers: Object.fromEntries(upstreamHeaders.entries()) },
         env
       );
       if (warpRes) {
@@ -981,7 +981,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     !hostLow.includes("workers.dev")
   ) {
     try {
-      const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env);
+      const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env, AbortSignal.any([request.signal, AbortSignal.timeout(12000)]));
       if (relayRes) {
         const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
         if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
@@ -995,8 +995,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     try {
       const headersObj = Object.fromEntries(upstreamHeaders.entries());
       upstreamResponse = await wreq(activeFetchUrl, {
-        method: request.method,
-        headers: headersObj,
+        method: request.method, signal: request.signal, headers: headersObj,
         redirect: "follow",
       });
     } catch { }
@@ -1005,8 +1004,7 @@ async function handleRequest(request, env = {}, ctx = null) {
   if (!upstreamResponse) {
     try {
       upstreamResponse = await fetch(activeFetchUrl, {
-        method: request.method,
-        headers: upstreamHeaders,
+        method: request.method, signal: request.signal, headers: upstreamHeaders,
         redirect: "follow",
       });
     } catch (err) {
@@ -1014,8 +1012,7 @@ async function handleRequest(request, env = {}, ctx = null) {
         try {
           const headersObj = Object.fromEntries(upstreamHeaders.entries());
           upstreamResponse = await wreq(activeFetchUrl, {
-            method: request.method,
-            headers: headersObj,
+            method: request.method, signal: request.signal, headers: headersObj,
             redirect: "follow",
           });
         } catch (wreqErr) {
@@ -1053,8 +1050,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     activeFetchUrl = targetUrl.href;
     try {
       upstreamResponse = await fetch(activeFetchUrl, {
-        method: request.method,
-        headers: upstreamHeaders,
+        method: request.method, signal: request.signal, headers: upstreamHeaders,
         redirect: "follow",
       });
     } catch { }
@@ -1081,8 +1077,7 @@ async function handleRequest(request, env = {}, ctx = null) {
       delete headersObj["user-agent"];
       delete headersObj["User-Agent"];
       const retryRes = await wreq(targetUrl.href, {
-        method: request.method,
-        headers: headersObj,
+        method: request.method, signal: request.signal, headers: headersObj,
         redirect: "follow",
       });
       const retryContentType = (retryRes.headers.get("content-type") || "").toLowerCase();
@@ -1106,7 +1101,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     try {
       const warpRes = await fetchViaWarp(
         activeFetchUrl,
-        { method: request.method, headers: Object.fromEntries(upstreamHeaders.entries()) },
+        { method: request.method, signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]), headers: Object.fromEntries(upstreamHeaders.entries()) },
         env
       );
       if (warpRes) {
@@ -1131,7 +1126,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     !hostLow.includes("workers.dev")
   ) {
     try {
-      const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env);
+      const relayRes = await fetchViaCfRelay(activeFetchUrl, request.method, referer, userAgent, range, env, AbortSignal.any([request.signal, AbortSignal.timeout(12000)]));
       if (relayRes) {
         const relayCt = (relayRes.headers.get("content-type") || "").toLowerCase();
         if (relayRes.ok && !relayCt.includes("application/json") && !relayCt.includes("text/html")) {
@@ -1224,6 +1219,18 @@ async function handleRequest(request, env = {}, ctx = null) {
       statusText: upstreamResponse.statusText,
       headers: responseHeaders,
     });
+  }
+
+  // A byte range is not a complete object. Preserve offsets and never cache as HTTP 200.
+  if (upstreamResponse.status === 206 && range && upstreamResponse.headers.has("content-range")) {
+    const headers = new Headers(corsHeaders);
+    for (const field of ["content-range", "accept-ranges", "content-type"]) {
+      const value = upstreamResponse.headers.get(field);
+      if (value) headers.set(field, value);
+    }
+    headers.set("Cache-Control", "no-store");
+    headers.set("CDN-Cache-Control", "no-store");
+    return new Response(upstreamResponse.body, { status: 206, headers });
   }
 
   // Read raw payload for playlists and media segments
@@ -1513,7 +1520,14 @@ async function handleRequest(request, env = {}, ctx = null) {
   responseHeaders.set("CDN-Cache-Control", edgeCacheSetting);
   responseHeaders.set("Cloudflare-CDN-Cache-Control", edgeCacheSetting);
 
-  const segmentResponse = new Response(segmentBytes, {
+  // Response(Uint8Array) copies the entire segment. Hand off the owned bytes instead.
+  const payload = new ReadableStream({
+    start(controller) {
+      controller.enqueue(segmentBytes);
+      controller.close();
+    }
+  });
+  const segmentResponse = new Response(payload, {
     status: 200,
     statusText: "OK",
     headers: responseHeaders,

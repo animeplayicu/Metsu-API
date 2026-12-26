@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { timingSafeEqual } from "node:crypto";
-import { once } from "node:events";
+import { serveRequest, sendBody } from "./core/media-delivery.js";
 import http from "node:http";
 import worker from "./index.js";
 import { validateRequestOrigin } from "./core/auth-origins.js";
@@ -9,7 +9,7 @@ import { runAutoSync } from "./scripts/anikoto_auto_sync.js";
 const PORT  = Number(process.env.PORT) || 4000;
 const BASE  = process.env.BASE_PATH ?? "";
 
-async function nodeToRequest(req) {
+async function nodeToRequest(req, signal) {
   const host     = req.headers["host"] ?? `localhost:${PORT}`;
   const proto    = req.headers["x-forwarded-proto"] || (req.socket?.encrypted ? "https" : "http");
   const stripped = BASE && req.url.startsWith(BASE) ? req.url.slice(BASE.length) || "/" : req.url;
@@ -20,6 +20,7 @@ async function nodeToRequest(req) {
   const body = chunks.length ? Buffer.concat(chunks) : null;
 
   return new Request(url, {
+    signal,
     method:  req.method,
     headers: req.headers,
     body:    body?.length ? body : undefined,
@@ -56,7 +57,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    const request = await nodeToRequest(req);
+    const client = new AbortController();
+    res.once("close", () => { if (!res.writableFinished) client.abort(); });
+    const request = await nodeToRequest(req, client.signal);
+    client.signal.throwIfAborted();
 
     // Whitelist domain validation (Origin & Referer check)
     if (!validateRequestOrigin(request)) {
@@ -67,27 +71,16 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ error: "Forbidden: Unauthorized domain" }));
     }
 
-    const response = await worker.fetch(request, process.env);
+    const response = await serveRequest(request, r => worker.fetch(r, process.env));
+    if (res.destroyed) return response.body?.cancel().catch(() => {});
 
     res.statusCode = response.status;
     for (const [k, v] of response.headers) res.setHeader(k, v);
 
-    if (response.body) {
-      try {
-        for await (const chunk of response.body) {
-          if (res.destroyed || res.writableEnded) break;
-          if (!res.write(chunk)) {
-            await once(res, "drain");
-          }
-        }
-        if (!res.destroyed && !res.writableEnded) res.end();
-      } catch (streamErr) {
-        if (!res.destroyed) res.destroy(streamErr);
-      }
-    } else {
-      res.end();
-    }
+    await sendBody(response.body, res, client.signal);
   } catch (err) {
+    if (res.destroyed) return;
+    if (res.headersSent) return res.destroy();
     if (!res.headersSent) {
       res.statusCode = 500;
       res.setHeader("Content-Type", "application/json");
