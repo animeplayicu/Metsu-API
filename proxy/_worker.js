@@ -1233,6 +1233,42 @@ async function handleRequest(request, env = {}, ctx = null) {
     return new Response(upstreamResponse.body, { status: 206, headers });
   }
 
+  // Stream ordinary MPEG-TS without buffering the complete file. Keep the
+  // existing decoder for transformed payloads, even if mislabeled as TS.
+  if (!cache && request.method === "GET" && !range && !gtKey && !keyParam &&
+      upstreamResponse.status === 200 && upstreamResponse.body &&
+      !upstreamResponse.headers.has("content-encoding") &&
+      /^video\/mp2t(?:;|$)/i.test(rawContentType) && /\.ts$/i.test(targetUrl.pathname) &&
+      reqUrl.searchParams.get("vtt") !== "1" && !upstreamResponse.headers.has("content-range")) {
+    const reader = upstreamResponse.body.getReader();
+    const first = await reader.read();
+    const stream = new ReadableStream({
+      start(c) {
+        if (first.done) c.close();
+        else c.enqueue(first.value);
+      },
+      async pull(c) {
+        const next = await reader.read();
+        if (next.done) c.close();
+        else c.enqueue(next.value);
+      },
+      cancel(reason) { return reader.cancel(reason); }
+    }, { highWaterMark: 0 });
+    if (first.value?.[0] === 0x47) {
+      const headers = new Headers(corsHeaders);
+      headers.set("Content-Type", "video/mp2t");
+      for (const name of ["Content-Length", "Accept-Ranges"]) {
+        const value = upstreamResponse.headers.get(name);
+        if (value) headers.set(name, value);
+      }
+      const policy = mediaCachePolicy(86400, upstreamResponse, [targetUrl, finalBaseUrl]);
+      for (const name of ["Cache-Control", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"])
+        headers.set(name, policy);
+      return new Response(stream, { headers });
+    }
+    upstreamResponse = new Response(stream, { headers: upstreamResponse.headers });
+  }
+
   // Read raw payload for playlists and media segments
   const arrayBuf = await upstreamResponse.arrayBuffer();
   const rawBytes = new Uint8Array(arrayBuf);

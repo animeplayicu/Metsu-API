@@ -119,3 +119,28 @@ test("relay transport URL never becomes a playlist base or cached redirect", asy
   }
   assert.deepEqual(seen, [root, root, root]);
 });
+
+test("plain TS streams before upstream EOF and cancels on disconnect", {timeout:2000}, async t => {
+  let cancelled = false;
+  const source = new ReadableStream({
+    start(c) { c.enqueue(Uint8Array.of(0x47,1,2)); },
+    cancel() { cancelled = true; }
+  });
+  t.mock.method(globalThis,"fetch",async()=>new Response(source,{headers:{"Content-Type":"video/mp2t"}}));
+  const r = await proxy.fetch(request(await path("https://media.example/stream.ts")),env);
+  assert.equal(r.status,200);
+  const reader=r.body.getReader();
+  assert.deepEqual((await reader.read()).value,Uint8Array.of(0x47,1,2));
+  await reader.cancel();
+  assert.equal(cancelled,true);
+});
+
+test("plain TS preserves all chunks and origin cache restrictions",async t=>{
+  const source = new ReadableStream({start(c){
+    c.enqueue(Uint8Array.of(0x47,1));c.enqueue(Uint8Array.of(2,3));c.close();
+  }});
+  t.mock.method(globalThis,"fetch",async()=>new Response(source,{headers:{"Content-Type":"video/mp2t","Cache-Control":"private","Content-Length":"4"}}));
+  const r=await proxy.fetch(request(await path("https://media.example/full.ts")),env);
+  assert.equal(r.headers.get("cache-control"),"no-store");
+  assert.deepEqual(new Uint8Array(await r.arrayBuffer()),Uint8Array.of(0x47,1,2,3));
+});
