@@ -38,3 +38,11 @@ test("active providers merge identical in-flight calls but isolate dub",async()=
     assert.equal(count,2,server);
   }
 });
+
+test("compact episodes omit duplicate aliases without mutating cached rows", async () => {
+  const { compactEpisode } = await import("../core/og-routes.js");
+  const row = Object.freeze({ep_num:1,number:1,title:"A",name:"A",img:"url",image:"url",
+    desc:"abc",description:"abc",duration:24,runtime:24,is_filler:false,isFiller:false,views:42});
+  assert.deepEqual(compactEpisode(row),{ep_num:1,name:"A",img:"url",desc:"abc",runtime:24,is_filler:false,views:42});
+  assert.equal(compactEpisode({...row,title:"different"}).title,"different");
+});

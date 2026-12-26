@@ -52,3 +52,16 @@ test("disabled cache skips storage",async()=>{
   assert.equal(off.get("a"),null);
   assert.equal(off.memoryCacheStats().entries,0);
 });
+
+test("RAM cache defaults on with bounded storage and no disk configuration", async () => {
+  delete process.env.CACHE_ENABLED;
+  delete process.env.CACHE_MAX_MEMORY_MB;
+  delete process.env.CACHE_MAX_ENTRIES;
+  delete process.env.DISK_CACHE_ENABLED;
+  const cache = await import("../core/smartcache.js?default-on");
+  assert.equal(cache._CACHE_ENABLED, true);
+  cache.set("enabled", 1, 60000);
+  assert.equal(cache.get("enabled").data, 1);
+  assert.equal(cache.memoryCacheStats().maxEntries, 800);
+  assert.equal(cache.memoryCacheStats().maxBytes, 128 * 1024 * 1024);
+});

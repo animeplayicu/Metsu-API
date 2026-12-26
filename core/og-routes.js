@@ -306,6 +306,18 @@ function jsonWithHeaders(data, status = 200, extraHeaders = {}, indent = 2) {
   });
 }
 
+// Optional compact responses omit only identical aliases. Keep legacy clients unchanged.
+export function compactEpisode(ep) {
+  const row = { ...ep };
+  if (ep.number === ep.ep_num) delete row.number;
+  if (ep.title === ep.name) delete row.title;
+  if (ep.image === ep.img) delete row.image;
+  if (ep.description === ep.desc) delete row.description;
+  if (ep.duration === ep.runtime) delete row.duration;
+  if (ep.isFiller === ep.is_filler) delete row.isFiller;
+  return row;
+}
+
 export async function handleOgRoutes(request, env, rawPath, url) {
   // Support both /api/* and OG /v2/api/* prefixes seamlessly
   const path = rawPath.replace(/^\/v2(?=\/api\/)/, "");
@@ -410,7 +422,8 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     const cacheHeaders = episodes.length && ttlSec
       ? cdnCacheHeaders(ttlSec, 30, 0)
       : { "Cache-Control": "no-store" };
-    return jsonWithHeaders(episodes, 200, cacheHeaders, 0);
+    const rows = url.searchParams.get("compact") === "1" ? episodes.map(compactEpisode) : episodes;
+    return jsonWithHeaders(rows, 200, cacheHeaders, 0);
   }
 
   // 0h-2. Sub/Dub Availability: /api/anime/audio/:id(/:ep) or /api/anime/subdub/:id(/:ep)

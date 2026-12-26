@@ -18,7 +18,7 @@ function envInt(name, fallback) {
 }
 
 // RAM caching works without Redis. Disk and Redis are optional.
-export const _CACHE_ENABLED = envBool("CACHE_ENABLED", false);
+export const _CACHE_ENABLED = envBool("CACHE_ENABLED", true);
 
 const IS_LOCAL_NODE = (() => {
   try {
