@@ -94,12 +94,22 @@ async function requestReanimeEpisodes(media) {
   return [];
 }
 
-async function yanEpisodes(media) {
+function episodeCatalogEntry(id, malId) {
   try {
     const db = readCatalog();
-    const saved = db.aniyan?.[media.id] || db.by_anilist?.[media.id] || db.by_mal?.[media.idMal];
+    return db.aniyan?.[id] || db.by_anilist?.[id] || db.by_mal?.[malId];
+  } catch { return null; }
+}
+
+function requestYanShow(slug) {
+  return fetchJsonSafe("https://aniyan.to/data/anime?slug=" + encodeURIComponent(slug), {}, 2800).catch(() => null);
+}
+
+async function yanEpisodes(media, pendingShow) {
+  try {
+    const saved = episodeCatalogEntry(media.id, media.idMal);
     if (!saved?.slug || !media.idMal) return {};
-    const result = await fetchJsonSafe("https://aniyan.to/data/anime?slug=" + encodeURIComponent(saved.slug), {}, 2800);
+    const result = await (pendingShow?.slug === saved.slug ? pendingShow.result : requestYanShow(saved.slug));
     for (const show of result?.anime || []) {
       if (show.slug !== saved.slug) continue;
       const mapped = mapShow(show, media.id, media.idMal, media.format);
@@ -137,12 +147,23 @@ function aniPmEpisodes(id) {
 }
 
 async function loadEpisodes(id, version, previous) {
-  const [series, anizip, anipm] = await Promise.all([
-    partnerMedia(id),
-    fetchJsonSafe("https://api.ani.zip/mappings?anilist_id=" + id).catch(() => null),
-    aniPmEpisodes(id),
-  ]);
+  const seriesRequest = partnerMedia(id);
+  const zipRequest = fetchJsonSafe("https://api.ani.zip/mappings?anilist_id=" + id).catch(() => null);
+  const pmRequest = aniPmEpisodes(id);
+
+  // A local title can start the exact-ID lookup while the metadata requests run.
+  // Let the queued singleFlight fetches start before the initial catalog read.
+  await Promise.resolve();
+  const saved = episodeCatalogEntry(id);
+  const known = Number(saved?.anilist_id) === id && Object.keys(saved?.episodes || {}).length > 0;
+  const pendingShow = known && saved.slug && saved.mal_id
+    ? { slug: saved.slug, result: requestYanShow(saved.slug) } : null;
+  const earlyTitle = known && typeof saved.title === "string" ? saved.title.trim() : "";
+  const earlyRows = earlyTitle
+    ? fetchReanimeEpisodes({ id, title: { english: earlyTitle } }).catch(() => []) : null;
+  const series = await seriesRequest;
   const media = series || await getMedia(id).catch(() => null);
+  const [anizip, anipm] = await Promise.all([zipRequest, pmRequest]);
   const status = String(media?.status || anipm?.status || "").toUpperCase();
   const recent = new Map(recentFor(id).map(x => [x.epNum, x]));
   if (status === "NOT_YET_RELEASED" && !recent.size) return { episodes: previous, ttlSec: 0 };
@@ -185,8 +206,12 @@ async function loadEpisodes(id, version, previous) {
   const ongoing = ["RELEASING", "AIRING", "ONGOING"].includes(status);
   const [events, reanimeList, yan, tmdbMap] = await Promise.all([
     ongoing ? airingEvents(id, media) : [],
-    media ? fetchReanimeEpisodes(media) : [],
-    media ? yanEpisodes(media) : {},
+    earlyRows ? earlyRows.then(rows => {
+      if (rows.length || !media) return rows;
+      const title = Object.fromEntries(Object.entries(media.title || {}).filter(([, value]) => value !== earlyTitle));
+      return Object.keys(title).length ? fetchReanimeEpisodes({ ...media, title }) : [];
+    }) : media ? fetchReanimeEpisodes(media) : [],
+    media ? yanEpisodes(media, pendingShow) : {},
     anizip?.mappings?.themoviedb_id && [...anipmMap].some(([n,e]) => !e.thumbnail && !anizipMap.get(n)?.image)
       ? fetchTmdbSeasonStills(anizip, anizipMap) : new Map()
   ]);

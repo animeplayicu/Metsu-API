@@ -19,7 +19,7 @@ import { resolveAnilistId } from "./og-id.js";
 import {
   FILTER_ENUMS,
   THIRTY_DAYS_SEC,
-  getOgHome,
+  getHomeResult,
   getOgAnimeInfo,
   getOgRecent,
   getOgSearch,
@@ -345,11 +345,6 @@ export async function handleOgRoutes(request, env, rawPath, url) {
   }
 
   // 0c. Home & Rails
-  if (path === "/api/anime/home" || path === "/api/home" || path === "/home") {
-    const home = await getOgHome();
-    return jsonWithHeaders(home, 200, cdnCacheHeaders(86400, 1800, 86400));
-  }
-
   const railMap = {
     "/api/trending": "trending",
     "/api/season": "seasonal",
@@ -357,9 +352,14 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     "/api/top-rated": "top",
     "/api/upcoming": "upcoming",
   };
-  if (railMap[path]) {
-    const home = await getOgHome();
-    return jsonWithHeaders(home[railMap[path]] || [], 200, cdnCacheHeaders(86400, 1800, 86400));
+  if (railMap[path] || path === "/api/anime/home" || path === "/api/home" || path === "/home") {
+    const { home, ttl, source } = await getHomeResult();
+    if (!home) return jsonWithHeaders({ error: "Home temporarily unavailable" }, 503,
+      { "Cache-Control": "no-store", "Retry-After": String(ttl) });
+    return jsonWithHeaders(railMap[path] ? home[railMap[path]] : home, 200, {
+      ...cdnCacheHeaders(Math.min(ttl, 300), 300, 60),
+      "X-Home-Source": source
+    }, 0);
   }
 
   // 0d. Recent Infinite Episodes

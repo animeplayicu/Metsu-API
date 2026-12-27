@@ -78,11 +78,18 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ error: "Forbidden: Unauthorized domain" }));
     }
 
-    const response = await episodeTransfer(request, await serveRequest(request, r => worker.fetch(r, process.env)));
+    const measure = req.method === "GET" &&
+      /^\/(?:health$|(?:v2\/)?api\/anime\/(?:home|recent|info|eps|search|schedule|audio|servers|[^/]+\/episodes)(?:\/|$))/.test(pathname);
+    const started = measure ? performance.now() : 0;
+    const result = await serveRequest(request, r => worker.fetch(r, process.env));
+    const response = await episodeTransfer(request, result);
     if (res.destroyed) return response.body?.cancel().catch(() => {});
 
     res.statusCode = response.status;
     for (const [k, v] of response.headers) res.setHeader(k, v);
+    if (measure) {
+      res.appendHeader("Server-Timing", `origin;dur=${(performance.now() - started).toFixed(1)}`);
+    }
 
     await sendBody(response.body, res, client.signal);
   } catch (err) {

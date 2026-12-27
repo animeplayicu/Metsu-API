@@ -202,10 +202,104 @@ const CARD_FIELDS = `
   description(asHtml: false)
 `;
 
+function homeCards(rows) {
+  const cards = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || row.adult || row.is_adult || (Array.isArray(row.genres) && row.genres.includes("Hentai"))) continue;
+    const image = row.cover_image;
+    const cover = image?.extra_large || image?.large || image?.medium;
+    // ReAnime trending omits anilist_id. Only accept the canonical AniList cover path.
+    const match = /^https:\/\/(?:s\d+\.)?anilist\.co\/file\/anilistcdn\/media\/anime\/cover\/(?:large|medium|small)\/[a-z]*(\d+)-/i.exec(cover);
+    const id = Number(row.anilist_id ?? match?.[1]);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 0xffffffff || cards.has(id) ||
+        (match && Number(match[1]) !== id) || !(row.title?.english || row.title?.romaji)) continue;
+    const card = normalizeCard({
+      id, title: row.title, status: row.status, format: row.format, genres: row.genres,
+      season: row.season, seasonYear: row.season_year, duration: row.duration,
+      episodes: row.episodes, averageScore: row.average_score, description: row.description,
+      coverImage: { extraLarge: cover, large: image?.large, color: image?.color },
+      bannerImage: row.banner_image
+    });
+    card.mal_id = Number(row.mal_id) || null;
+    card.clear_logo = row.clearart || null;
+    cards.set(id, card);
+  }
+  return [...cards.values()];
+}
+
+async function backupHome() {
+  const feed = await fetchJsonSafe("https://reanime.cz/api/v1/home", {}, 2300);
+  const trending = homeCards(feed?.trending);
+  if (!trending.length) return null;
+  const latest = homeCards(feed.latest_aired);
+  const upcoming = homeCards(feed.upcoming);
+  return {
+    trending,
+    seasonal: latest.length ? latest : trending,
+    popular: trending,
+    top: [...trending].sort((a, b) => b.average_score - a.average_score),
+    movies: homeCards(feed.new_on_site).filter(card => card.format === "MOVIE"),
+    upcoming
+  };
+}
+
+export function getHomeResult() {
+  const key = "og:home:v5";
+  return singleFlight(key, async () => {
+    const cached = await getAsync(key);
+    if (!isFresh(cached)) return refreshHome(key);
+    const ttl = Math.max(1, Math.floor((cached.expiresAt - Date.now()) / 1000));
+    // Start one refresh on demand, at most one edge cache interval before expiry.
+    const leadSeconds = cached.data.source === "anilist" ? 300 : 30;
+    if (cached.data.home && ttl <= leadSeconds) {
+      void refreshHome(key).catch(error => console.warn("[home] refresh failed", error.message));
+    }
+    return { ...cached.data, ttl };
+  });
+}
+
+function refreshHome(key) {
+  // A miss during a background refresh must join the same upstream request.
+  return singleFlight(key + ":refresh", async () => {
+    const primary = await fetchPrimaryHome().catch(() => null);
+    let home = primary;
+    let source = "anilist";
+    let saveSnapshot = true;
+    if (!primary?.trending.length) {
+      const [backup, previous] = await Promise.all([
+        backupHome().catch(() => null),
+        getAsync(key + ":last")
+      ]);
+      home = backup;
+      saveSnapshot = Boolean(backup && !previous?.data?.primary);
+      source = "reanime";
+      if (!home) {
+        home = previous?.data?.home;
+        source = "snapshot";
+      } else if (previous?.data?.primary) {
+        // Keep the original ranking lists until their own snapshot expires.
+        for (const section of ["seasonal", "popular", "top", "movies", "upcoming"]) {
+          if (section === "upcoming" && home.upcoming.length) continue;
+          if (previous.data.home[section]?.length) home[section] = previous.data.home[section];
+        }
+      }
+    }
+    const ttl = !home ? 30 : source === "anilist" ? 3600 : 300;
+    if (saveSnapshot) {
+      await setAsync(key + ":last", { home, primary: source === "anilist" }, 86400000);
+    }
+    await setAsync(key, { home, source }, ttl * 1000);
+    return { home, source, ttl };
+  });
+}
+
 export async function getOgHome() {
-  const cacheKey = "og:home:v4";
-  const cached = await getAsync(cacheKey);
-  if (cached && isFresh(cached)) return cached.data;
+  const { home } = await getHomeResult();
+  if (!home) throw new Error("Home temporarily unavailable");
+  return home;
+}
+
+async function fetchPrimaryHome() {
 
   const { season, year } = currentAnimeSeason();
   const q = `
@@ -231,7 +325,7 @@ export async function getOgHome() {
     }
   `;
 
-  const data = await queryAniList(q, { season, year }, 7000);
+  const data = await queryAniList(q, { season, year }, 1600, false);
   const trending = (data?.trending?.media || []).map(normalizeCard).filter(Boolean);
   const seasonal = (data?.seasonal?.media || []).map(normalizeCard).filter(Boolean);
   const popular  = (data?.popular?.media  || []).map(normalizeCard).filter(Boolean);
@@ -248,9 +342,6 @@ export async function getOgHome() {
     upcoming,
   };
 
-  if (payload.trending.length) {
-    await setAsync(cacheKey, payload, 24 * 60 * 60_000);
-  }
   return payload;
 }
 
@@ -909,7 +1000,8 @@ export async function getOgSchedule(dateParam = null) {
 }
 
 export async function getOgRandom() {
-  const home = await getOgHome();
+  const { home } = await getHomeResult();
+  if (!home) return { id: encodeOgId(21), anilist_id: 21 };
   const pool = [...(home.trending || []), ...(home.popular || []), ...(home.top || [])];
   if (!pool.length) return { id: encodeOgId(21), anilist_id: 21 };
   const picked = pool[Math.floor(Math.random() * pool.length)];
