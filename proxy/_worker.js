@@ -634,21 +634,30 @@ async function handleCnoLibrary(request, reqUrl, env = {}, ctx = null) {
  */
 // Internal attribution only. Never expose diagnostics or signed URLs in response headers.
 // Cache only complete responses and stop before explicit URL expiry.
-export function mediaCachePolicy(seconds, response, urls, now = Date.now()) {
-  const control = response.headers.get("cache-control") || "";
+export function mediaCachePolicy(seconds, response, urls, now = Date.now(), browser = seconds) {
+  const h = response.headers;
+  const age = Number(h.get("age") || 0);
+  if (h.has("set-cookie") || h.has("content-range") || !Number.isSafeInteger(age) || age < 0 ||
+      (h.get("vary") || "").split(",").some(v => !/^(origin|accept-encoding)?$/i.test(v.trim()))) return "no-store";
+  const control = ["cache-control","cdn-cache-control","cloudflare-cdn-cache-control"]
+    .map(k => h.get(k)).filter(Boolean).join(",");
+  if (h.has("expires")) seconds = Math.min(seconds, Math.floor((Date.parse(h.get("expires")) - now)/1000));
   if (response.status !== 200 || /\b(?:no-store|private|no-cache)\b/i.test(control)) return "no-store";
   for (const match of control.matchAll(/\b(?:s-maxage|max-age)="?(\d+)/gi))
-    seconds = Math.min(seconds, Number(match[1]));
+    seconds = Math.min(seconds, Number(match[1]) - age);
   for (const value of urls) {
     if (!value) continue;
     const url = new URL(value);
+    if (/\.key$/i.test(url.pathname) || url.username || url.password) return "no-store";
     for (const [name, raw] of url.searchParams) {
-      if (!/^(exp|expires|expiry)$/i.test(name) || !/^\d+$/.test(raw)) continue;
+      if (/^(?:token|sig|signature|auth|key|jwt|policy|hdnts|x-amz-.+|x-goog-.+)$/i.test(name)) return "no-store";
+      if (!/^(exp|expires|expiry)$/i.test(name)) continue;
+      if (!/^\d{10}(?:\d{3})?$/.test(raw)) return "no-store";
       const end = Number(raw) * (raw.length > 10 ? 1 : 1000);
       seconds = Math.min(seconds, Math.floor((end - now) / 1000) - 5);
     }
   }
-  return seconds > 0 ? "public, max-age=" + seconds + ", s-maxage=" + seconds : "no-store";
+  return seconds > 0 ? "public, max-age=" + Math.min(browser, seconds) + ", s-maxage=" + seconds : "no-store";
 }
 
 const upstreamErrors = new WeakSet();
@@ -843,16 +852,19 @@ async function handleRequest(request, env = {}, ctx = null) {
     });
   }
 
-  // Cloudflare Native Edge Cache: check normalized cache key (without exp/sig) AFTER auth
+  const publicGet = request.method === "GET" && !proxySecret &&
+    !["cookie","authorization","range","x-proxy-secret"].some(k => request.headers.has(k)) &&
+    !["sig","key","token","raw"].some(k => reqUrl.searchParams.has(k));
+  function policy(edge, browser) {
+    return publicGet ? mediaCachePolicy(edge, upstreamResponse,
+      [reqUrl, targetUrl, finalBaseUrl], Date.now(), browser) : "no-store";
+  }
   const isFlixCatalog = (targetUrl.hostname === "flixcloud.cc" && targetUrl.pathname === "/videos/raw") ||
     (["reanime.cz", "reanime.bz"].includes(targetUrl.hostname) && targetUrl.pathname.startsWith("/api/flix/"));
-  const cache = !isFlixCatalog && typeof caches !== "undefined" ? caches.default : null;
+  const cache = publicGet && !isFlixCatalog && typeof caches !== "undefined" ? caches.default : null;
   let cacheKey = null;
   if (cache && request.method === "GET") {
-    const cacheUrl = new URL(request.url);
-    cacheUrl.searchParams.delete("exp");
-    cacheUrl.searchParams.delete("sig");
-    cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
+    cacheKey = new Request(request.url);
     const cachedResponse = await cache.match(cacheKey);
     if (cachedResponse) {
       const respHeaders = new Headers(cachedResponse.headers);
@@ -1261,9 +1273,9 @@ async function handleRequest(request, env = {}, ctx = null) {
         const value = upstreamResponse.headers.get(name);
         if (value) headers.set(name, value);
       }
-      const policy = mediaCachePolicy(86400, upstreamResponse, [targetUrl, finalBaseUrl]);
+      const tsPolicy = policy(604800, 86400);
       for (const name of ["Cache-Control", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"])
-        headers.set(name, policy);
+        headers.set(name, tsPolicy);
       return new Response(stream, { headers });
     }
     upstreamResponse = new Response(stream, { headers: upstreamResponse.headers });
@@ -1333,10 +1345,12 @@ async function handleRequest(request, env = {}, ctx = null) {
         targetUrl.searchParams.has("token") &&
         !keyParam;
 
-      const cacheControl = hasShortLivedChildren
+      const unsafeChildren = /#EXT-X-(?:SESSION-)?KEY:|[?&](?:sig|token|key|exp|expires|expiry|signature|auth)=/i.test(playlist + "\n" + rewritten);
+      const vod = /^#EXT-X-ENDLIST\s*$/m.test(playlist);
+      const cacheControl = hasShortLivedChildren || unsafeChildren || isGotakuPlaylist || (!isMaster && !vod)
         ? "no-store, no-cache, must-revalidate"
-        : mediaCachePolicy(isMaster || isGotakuPlaylist ? 30 : 60, upstreamResponse, [targetUrl, finalBaseUrl]);
-      const cdnCacheControl = hasShortLivedChildren ? "no-store" : cacheControl;
+        : policy(isMaster ? 300 : 3600, isMaster ? 30 : 60);
+      const cdnCacheControl = cacheControl.startsWith("no-store") ? "no-store" : cacheControl;
 
       const playlistResponse = new Response(rewritten, {
         status: 200,
@@ -1400,7 +1414,10 @@ async function handleRequest(request, env = {}, ctx = null) {
         headers: {
           ...corsHeaders,
           "Content-Type": "application/json",
-          "Cache-Control": "public, max-age=300",
+          // Rewritten playback JSON can contain short-lived signed child URLs.
+          "Cache-Control": "no-store",
+          "CDN-Cache-Control": "no-store",
+          "Cloudflare-CDN-Cache-Control": "no-store",
         },
       });
     }
@@ -1430,8 +1447,8 @@ async function handleRequest(request, env = {}, ctx = null) {
       headers: {
         ...corsHeaders,
         "Content-Type": rawContentType || "application/octet-stream",
-        "Cache-Control": "public, max-age=86400, s-maxage=86400",
-        "CDN-Cache-Control": "public, max-age=86400",
+        "Cache-Control": "no-store",
+        "CDN-Cache-Control": "no-store",
       },
     });
   }
@@ -1510,7 +1527,7 @@ async function handleRequest(request, env = {}, ctx = null) {
       }
     }
 
-    const subtitleTTL = mediaCachePolicy(604800, upstreamResponse, [targetUrl, finalBaseUrl]);
+    const subtitleTTL = policy(2592000, 86400);
     return new Response(vttText, {
       status: upstreamResponse.status,
       headers: {
@@ -1551,7 +1568,10 @@ async function handleRequest(request, env = {}, ctx = null) {
   responseHeaders.set("Content-Length", String(segmentBytes.byteLength));
   responseHeaders.set("Accept-Ranges", "bytes");
 
-  const edgeCacheSetting = mediaCachePolicy(86400, upstreamResponse, [targetUrl, finalBaseUrl]);
+  const edgeCacheSetting = segmentBytes.length && (isTs ||
+    /^video\/(?:mp2t|iso\.segment)\b/i.test(rawContentType)) &&
+    !/text\/html|application\/json/i.test(rawContentType)
+    ? policy(604800, 86400) : "no-store";
   responseHeaders.set("Cache-Control", edgeCacheSetting);
   responseHeaders.set("CDN-Cache-Control", edgeCacheSetting);
   responseHeaders.set("Cloudflare-CDN-Cache-Control", edgeCacheSetting);
@@ -1958,6 +1978,11 @@ function servePlayerUI(proxyOrigin, initialUrl = "", initialKey = "", initialRef
 // Support both Cloudflare Workers & Cloudflare Pages Functions
 export default {
   async fetch(request, env = {}, ctx = null) {
-    return handleRequest(request, env, ctx);
+    const response = await handleRequest(request, env, ctx);
+    if (response.status >= 400) {
+      for (const name of ["Cache-Control","CDN-Cache-Control","Cloudflare-CDN-Cache-Control"])
+        response.headers.set(name, "no-store");
+    }
+    return response;
   },
 };

@@ -42,3 +42,16 @@ test("blocked writable terminates on disconnect",{timeout:2000},async()=>{
   await assert.rejects(sendBody(media().body,sink,ac.signal),{name:"AbortError"});
   assert.ok(sink.destroyed);
 });
+
+test("private media never shares a body or makes a redundant initial fetch", async () => {
+  let count = 0;
+  const run = () => {
+    const r = media();
+    r.headers.set("cache-control", "private");
+    count++;
+    return r;
+  };
+  const bodies = await Promise.all(Array.from({length:4}, () => serveRequest(req(),run).then(r=>r.text())));
+  assert.deepEqual(bodies,Array(4).fill("abc"));
+  assert.equal(count,4);
+});

@@ -10,3 +10,14 @@ test("media cache honors explicit expiry, upstream limits and incomplete respons
   assert.match(policy(200,"public, max-age=12"),/s-maxage=12$/);
   assert.match(policy(200),/s-maxage=86400$/);
 });
+
+test("seven-day edge limit, browser limit, Age and credentials", () => {
+  const policy = (headers={}, path="a.ts") => mediaCachePolicy(604800,
+    new Response(null,{headers}), ["https://example.org/"+path], Date.now(), 86400);
+  assert.equal(policy(), "public, max-age=86400, s-maxage=604800");
+  assert.equal(policy({"cache-control":"max-age=100",age:"90"}),"public, max-age=10, s-maxage=10");
+  for (const headers of [{"set-cookie":"a=b"},{"cdn-cache-control":"private"},{vary:"Cookie"},{"content-range":"bytes 1-2/3"}])
+    assert.equal(policy(headers),"no-store");
+  for (const path of ["x.key","x.ts?sig=a","x.ts?token=a","x.ts?exp=invalid"])
+    assert.equal(policy({},path),"no-store");
+});

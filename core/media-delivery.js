@@ -43,10 +43,18 @@ export async function serveRequest(request, run) {
     const response = await Promise.race([job.promise, closed]);
     signal.throwIfAborted();
     // Fan out only complete buffered media. Never share cookies or error responses.
-    if (job.count === 1) return response;
+    // Give the original to one subscriber, even for unshareable responses.
+    // Otherwise N concurrent callers can make N+1 requests and orphan a body.
+    if (job.count === 1 && !job.claimed) return response;
     if (response.status !== 200 || response.headers.has("set-cookie") ||
+        /\b(private|no-store|no-cache)\b/i.test(response.headers.get("cache-control") || "") ||
+        Number(response.headers.get("content-length")) > 4 * 1024 * 1024 ||
         !response.headers.has("content-length") ||
         !/^video\/(mp2t|iso.segment)/i.test(response.headers.get("content-type") || "")) {
+      if (!job.claimed) {
+        job.claimed = true;
+        return response;
+      }
       return run(request);
     }
     return response.clone();

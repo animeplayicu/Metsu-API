@@ -144,3 +144,31 @@ test("plain TS preserves all chunks and origin cache restrictions",async t=>{
   assert.equal(r.headers.get("cache-control"),"no-store");
   assert.deepEqual(new Uint8Array(await r.arrayBuffer()),Uint8Array.of(0x47,1,2,3));
 });
+
+test("public master, VOD, live, signed child and segment cache policy",async t=>{
+  let body, type;
+  t.mock.method(globalThis,"fetch",async()=>new Response(body,{headers:{"Content-Type":type}}));
+  const read=async (name,content,mime)=>{
+    body=content;
+    type=mime;
+    const r=await proxy.fetch(request("/proxy?url="+encodeURIComponent("https://media.example/"+name)),{});
+    assert.equal(r.status,200);
+    await r.arrayBuffer();
+    return r.headers.get("cdn-cache-control");
+  };
+  const playlist=text=>read("index.m3u8","#EXTM3U\n"+text,"application/vnd.apple.mpegurl");
+  assert.match(await playlist("#EXT-X-STREAM-INF:BANDWIDTH=1000\nlow.m3u8"),/s-maxage=300$/);
+  assert.match(await playlist("#EXTINF:5,\na.ts\n#EXT-X-ENDLIST"),/s-maxage=3600$/);
+  assert.equal(await playlist("#EXTINF:5,\na.ts"),"no-store");
+  assert.equal(await playlist("#EXTINF:5,\na.ts?token=abc\n#EXT-X-ENDLIST"),"no-store");
+  assert.match(await read("a.ts",Uint8Array.of(0x47,1,2),"video/mp2t"),/s-maxage=604800$/);
+  assert.match(await read("a.vtt","WEBVTT\n\n","text/vtt"),/s-maxage=2592000$/);
+});
+
+test("signed playback JSON respects private responses", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({sources:[]},
+    {headers:{"Cache-Control":"private"}}));
+  const r = await proxy.fetch(request(await path("https://media.example/data.m3u8")),env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+});

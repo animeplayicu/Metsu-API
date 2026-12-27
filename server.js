@@ -2,6 +2,7 @@ import "dotenv/config";
 import { episodeTransfer } from "./core/episode-transfer.js";
 import { timingSafeEqual } from "node:crypto";
 import { serveRequest, sendBody } from "./core/media-delivery.js";
+import { createPlaybackLimit } from "./core/playback-limit.js";
 import http from "node:http";
 import worker from "./index.js";
 import { validateRequestOrigin } from "./core/auth-origins.js";
@@ -29,12 +30,26 @@ async function nodeToRequest(req, signal) {
   });
 }
 
+// Count origin traffic only. Edge hits never reach this process.
+const proxyStats = new Map();
+const playbackLimit = createPlaybackLimit(process.env);
+setInterval(() => {
+  const playback = playbackLimit.report();
+  if (Object.keys(playback).length) console.log("[playback/min]", JSON.stringify(playback));
+  if (!proxyStats.size) return;
+  console.log("[proxy/min]", JSON.stringify(Object.fromEntries(proxyStats)));
+  proxyStats.clear();
+}, 60000).unref();
+
 const server = http.createServer(async (req, res) => {
   const pathname = req.url.split("?")[0];
   // Proxy queries can contain signed media URLs and playlist keys.
   if (pathname === "/proxy" || pathname.startsWith("/proxy/")) {
     res.once("finish", () => {
-      if (res.statusCode >= 400) console.warn("[proxy]", req.method, res.statusCode);
+      const type = String(res.getHeader("content-type") || "");
+      const kind = /mpegurl/i.test(type) ? "playlist" : /^video\//i.test(type) ? "video" : "other";
+      const key = kind + "/" + res.statusCode + (/s-maxage=/i.test(res.getHeader("cache-control") || "") ? "/eligible" : "/other");
+      proxyStats.set(key, (proxyStats.get(key) || 0) + 1);
     });
   } else {
     console.log(`→ ${req.method} ${pathname}`);
@@ -76,6 +91,12 @@ const server = http.createServer(async (req, res) => {
         "Access-Control-Allow-Origin": "null",
       });
       return res.end(JSON.stringify({ error: "Forbidden: Unauthorized domain" }));
+    }
+
+    const limited = playbackLimit.check(request, req.socket.remoteAddress);
+    if (limited) {
+      res.writeHead(limited.status, Object.fromEntries(limited.headers));
+      return res.end(await limited.text());
     }
 
     const measure = req.method === "GET" &&
