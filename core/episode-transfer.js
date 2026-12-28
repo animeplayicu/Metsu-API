@@ -5,7 +5,7 @@ const compress = promisify(gzip);
 
 export async function episodeTransfer(request, response) {
   if (request.method !== "GET" || response.status !== 200 ||
-      !/^\/(?:v2\/)?api\/anime\/eps\/[^/]+\/?$/.test(new URL(request.url).pathname) ||
+      !/^\/(?:v2\/)?(?:api\/(?:anime\/)?)?(?:eps\/[^/]+|info\/[^/]+|home|trending|season|popular|top-rated|upcoming|search|browse|recent|schedule)\/?$/.test(new URL(request.url).pathname) ||
       response.headers.has("content-encoding") || !response.headers.get("content-type")?.includes("application/json")) return response;
   const headers = new Headers(response.headers);
   headers.append("Vary", "Accept-Encoding");
