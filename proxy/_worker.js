@@ -634,7 +634,7 @@ async function handleCnoLibrary(request, reqUrl, env = {}, ctx = null) {
  */
 // Internal attribution only. Never expose diagnostics or signed URLs in response headers.
 // Cache only complete responses and stop before explicit URL expiry.
-export function mediaCachePolicy(seconds, response, urls, now = Date.now(), browser = seconds) {
+export function mediaCachePolicy(seconds, response, urls, now = Date.now(), browser = seconds, allowSignedSegment = false) {
   const h = response.headers;
   const age = Number(h.get("age") || 0);
   if (h.has("set-cookie") || h.has("content-range") || !Number.isSafeInteger(age) || age < 0 ||
@@ -650,7 +650,12 @@ export function mediaCachePolicy(seconds, response, urls, now = Date.now(), brow
     const url = new URL(value);
     if (/\.key$/i.test(url.pathname) || url.username || url.password) return "no-store";
     for (const [name, raw] of url.searchParams) {
-      if (/^(?:token|sig|signature|auth|key|jwt|policy|hdnts|x-amz-.+|x-goog-.+)$/i.test(name)) return "no-store";
+      if (/^(?:token|sig|signature|auth|key|jwt|policy|hdnts|x-amz-.+|x-goog-.+)$/i.test(name)) {
+        if (!allowSignedSegment) return "no-store";
+        seconds = Math.min(seconds, 900);
+        browser = Math.min(browser, 300);
+        continue;
+      }
       if (!/^(exp|expires|expiry)$/i.test(name)) continue;
       if (!/^\d{10}(?:\d{3})?$/.test(raw)) return "no-store";
       const end = Number(raw) * (raw.length > 10 ? 1 : 1000);
@@ -853,11 +858,11 @@ async function handleRequest(request, env = {}, ctx = null) {
   }
 
   const publicGet = request.method === "GET" && !proxySecret &&
-    !["cookie","authorization","range","x-proxy-secret"].some(k => request.headers.has(k)) &&
+    !["authorization","x-proxy-secret"].some(k => request.headers.has(k)) &&
     !["sig","key","token","raw"].some(k => reqUrl.searchParams.has(k));
-  function policy(edge, browser) {
+  function policy(edge, browser, allowSignedSegment = false) {
     return publicGet ? mediaCachePolicy(edge, upstreamResponse,
-      [reqUrl, targetUrl, finalBaseUrl], Date.now(), browser) : "no-store";
+      [reqUrl, targetUrl, finalBaseUrl], Date.now(), browser, allowSignedSegment) : "no-store";
   }
   const isFlixCatalog = (targetUrl.hostname === "flixcloud.cc" && targetUrl.pathname === "/videos/raw") ||
     (["reanime.cz", "reanime.bz"].includes(targetUrl.hostname) && targetUrl.pathname.startsWith("/api/flix/"));
@@ -1273,7 +1278,7 @@ async function handleRequest(request, env = {}, ctx = null) {
         const value = upstreamResponse.headers.get(name);
         if (value) headers.set(name, value);
       }
-      const tsPolicy = policy(604800, 86400);
+      const tsPolicy = policy(604800, 86400, true);
       for (const name of ["Cache-Control", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"])
         headers.set(name, tsPolicy);
       return new Response(stream, { headers });
@@ -1527,7 +1532,7 @@ async function handleRequest(request, env = {}, ctx = null) {
       }
     }
 
-    const subtitleTTL = policy(2592000, 86400);
+    const subtitleTTL = policy(2592000, 86400, true);
     return new Response(vttText, {
       status: upstreamResponse.status,
       headers: {
@@ -1571,7 +1576,7 @@ async function handleRequest(request, env = {}, ctx = null) {
   const edgeCacheSetting = segmentBytes.length && (isTs ||
     /^video\/(?:mp2t|iso\.segment)\b/i.test(rawContentType)) &&
     !/text\/html|application\/json/i.test(rawContentType)
-    ? policy(604800, 86400) : "no-store";
+    ? policy(604800, 86400, true) : "no-store";
   responseHeaders.set("Cache-Control", edgeCacheSetting);
   responseHeaders.set("CDN-Cache-Control", edgeCacheSetting);
   responseHeaders.set("Cloudflare-CDN-Cache-Control", edgeCacheSetting);
