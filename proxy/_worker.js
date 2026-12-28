@@ -648,7 +648,7 @@ export function mediaCachePolicy(seconds, response, urls, now = Date.now(), brow
   for (const value of urls) {
     if (!value) continue;
     const url = new URL(value);
-    if (/\.key$/i.test(url.pathname) || url.username || url.password) return "no-store";
+    if (/\.(?:key|bin)$/i.test(url.pathname) || url.username || url.password) return "no-store";
     for (const [name, raw] of url.searchParams) {
       if (/^(?:token|sig|signature|auth|key|jwt|policy|hdnts|x-amz-.+|x-goog-.+)$/i.test(name)) {
         if (!allowSignedSegment) return "no-store";
@@ -859,7 +859,7 @@ async function handleRequest(request, env = {}, ctx = null) {
 
   const publicGet = request.method === "GET" && !proxySecret &&
     !["authorization","x-proxy-secret"].some(k => request.headers.has(k)) &&
-    !["sig","key","token","raw"].some(k => reqUrl.searchParams.has(k));
+    !["sig","token","raw"].some(k => reqUrl.searchParams.has(k));
   function policy(edge, browser, allowSignedSegment = false) {
     return publicGet ? mediaCachePolicy(edge, upstreamResponse,
       [reqUrl, targetUrl, finalBaseUrl], Date.now(), browser, allowSignedSegment) : "no-store";
