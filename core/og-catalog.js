@@ -231,6 +231,30 @@ function jikanToCard(row) {
   return card;
 }
 
+function reanimeHomeCards(rows) {
+  const cards = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || row.adult || row.is_adult || (Array.isArray(row.genres) && row.genres.includes("Hentai"))) continue;
+    const image = row.cover_image;
+    const cover = image?.extra_large || image?.large || image?.medium;
+    const match = /^https:\/\/(?:s\d+\.)?anilist\.co\/file\/anilistcdn\/media\/anime\/cover\/(?:large|medium|small)\/[a-z]*(\d+)-/i.exec(cover);
+    const id = Number(row.anilist_id ?? match?.[1]);
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 0xffffffff || cards.has(id) ||
+        (match && Number(match[1]) !== id) || !(row.title?.english || row.title?.romaji)) continue;
+    const card = normalizeCard({
+      id, title: row.title, status: row.status, format: row.format, genres: row.genres,
+      season: row.season, seasonYear: row.season_year, duration: row.duration,
+      episodes: row.episodes, averageScore: row.average_score, description: row.description,
+      coverImage: { extraLarge: cover, large: image?.large, color: image?.color },
+      bannerImage: row.banner_image
+    });
+    card.mal_id = Number(row.mal_id) || null;
+    card.clear_logo = row.clearart || null;
+    cards.set(id, card);
+  }
+  return [...cards.values()];
+}
+
 async function backupHome() {
   const [airingRes, seasonalRes, popularRes] = await Promise.all([
     fetchJsonSafe("https://api.jikan.moe/v4/top/anime?filter=airing&limit=25&sfw=true", {}, 5000).catch(() => null),
@@ -242,15 +266,28 @@ async function backupHome() {
     (seasonalRes?.data || []).map(jikanToCard).filter(Boolean),
     (popularRes?.data || []).map(jikanToCard).filter(Boolean),
   );
-  if (!trending.length) return null;
-  const pool = popular.length ? popular : trending;
+  if (trending.length) {
+    const pool = popular.length ? popular : trending;
+    return {
+      trending,
+      seasonal: seasonal.length ? seasonal : trending,
+      popular: pool,
+      top: [...pool].sort((a, b) => (b.average_score || 0) - (a.average_score || 0)),
+      movies: pool.filter(card => card.format === "MOVIE"),
+      upcoming: [],
+    };
+  }
+  const feed = await fetchJsonSafe("https://reanime.cz/api/v1/home", {}, 3500).catch(() => null);
+  const reTrending = reanimeHomeCards(feed?.trending);
+  if (!reTrending.length) return null;
+  const latest = reanimeHomeCards(feed.latest_aired);
   return {
-    trending,
-    seasonal: seasonal.length ? seasonal : trending,
-    popular: pool,
-    top: [...pool].sort((a, b) => (b.average_score || 0) - (a.average_score || 0)),
-    movies: pool.filter(card => card.format === "MOVIE"),
-    upcoming: [],
+    trending: reTrending,
+    seasonal: latest.length ? latest : reTrending,
+    popular: reTrending,
+    top: [...reTrending].sort((a, b) => (b.average_score || 0) - (a.average_score || 0)),
+    movies: reanimeHomeCards(feed.new_on_site).filter(card => card.format === "MOVIE"),
+    upcoming: reanimeHomeCards(feed.upcoming),
   };
 }
 
