@@ -28,7 +28,7 @@ test("home shares refreshes, recovers from 403 and bounds fallback lifetime", as
   const url = new URL("https://example.org/v2/api/anime/home");
   const load = () => handleOgRoutes(new Request(url), {}, url.pathname, url);
   const [first, second] = await Promise.all([load(), load()]);
-  assert.equal(calls, 4);
+  assert.equal(calls, 5);
   assert.equal(first.headers.get("X-Home-Source"), "jikan");
   assert.match(first.headers.get("cache-control"), /max-age=300, s-maxage=300,/);
   assert.deepEqual((await second.json()).trending.map(x => x.anilist_id), [21]);

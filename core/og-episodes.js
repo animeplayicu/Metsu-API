@@ -352,6 +352,9 @@ async function loadAudio(id, ep, version, cacheKey, env) {
   }
   const needLookup = ep ? !flags.get(ep)?.sub || !flags.get(ep)?.dub : !fresh;
   const flixLookup = ep && needLookup ? getFlixCatalog(id, ep, env, 4500).catch(() => null) : null;
+  const strmLookup = ep && needLookup
+    ? fetchJsonSafe(`https://api.strm.cx/v1/availability?anilist_id=${id}&episode_number=${ep}`, { Accept: "application/json" }, 3500).catch(() => null)
+    : null;
   const media = series || (needLookup ? await getMedia(id).catch(() => null) : null);
   const reRows = needLookup && media ? await fetchReanimeEpisodes(media) : [];
   let reSubbed = false, reDubbed = false, reKnown = false;
@@ -364,25 +367,30 @@ async function loadAudio(id, ep, version, cacheKey, env) {
     reKnown ||= typeof e.dubbed === "boolean";
   }
   for (const r of recentFor(id)) record(r.epNum, r.sub, r.dub);
-  const flix = await flixLookup;
+  const [flix, strm] = await Promise.all([flixLookup, strmLookup]);
   const all = [...flags.values()];
   const reSub = all.filter(e => e.sub).length;
   const reDub = all.filter(e => e.dub).length;
   const types = new Set((Array.isArray(flix?.servers) ? flix.servers : [])
     .map(s => String(s?.dataType || "").toLowerCase().replace(/^s-/, "")));
+  const strmTracks = Array.isArray(strm?.tracks) ? strm.tracks.map(t => String(t).toLowerCase()) : [];
+  const strmCheck = {
+    sub: strmTracks.some(t => t === "ssub" || t === "hsub" || t === "sub"),
+    dub: strmTracks.includes("dub"),
+  };
   const reanimeCheck = {
     sub: reSubbed || types.has("sub"),
     dub: reDubbed || types.has("dub"),
   };
-  const sub = anipmSub || reanimeCheck.sub || !!flags.get(ep)?.sub;
-  const dub = anipmDub || reanimeCheck.dub || !!flags.get(ep)?.dub;
+  const sub = anipmSub || strmCheck.sub || reanimeCheck.sub || !!flags.get(ep)?.sub;
+  const dub = anipmDub || strmCheck.dub || reanimeCheck.dub || !!flags.get(ep)?.dub;
   let ttlSec = 0;
   const pmKnown = ep && (series?.episodeList?.some(e => Number(e.number) === ep &&
     !(Date.parse(e.aired) > Date.now()) && typeof e.available?.dub === "boolean") ||
     (Array.isArray(anipm?.episodes) && anipm.episodes.some(e => Number(e.number) === ep &&
       !(Date.parse(e.aired) > Date.now()) && typeof e.dub === "boolean")));
-  const dubKnown = dub || Boolean(pmKnown && (reKnown || types.has("sub")));
-  if ((sub || dub) && (series || anipm || flix || fresh || reRows.length)) {
+  const dubKnown = dub || Boolean((pmKnown || strm?.available) && (reKnown || types.has("sub") || strmCheck.sub));
+  if ((sub || dub) && (series || anipm || flix || strm?.available || fresh || reRows.length)) {
     const status = String(media?.status || anipm?.status || "").toUpperCase();
     if (status === "FINISHED") ttlSec = 7 * 86400;
     else if (["RELEASING", "ONGOING", "AIRING"].includes(status)) {
@@ -401,6 +409,7 @@ async function loadAudio(id, ep, version, cacheKey, env) {
         dub,
         sources: {
           anipm: { sub: anipmSub, dub: anipmDub },
+          strmcx: strmCheck,
           reanime: reanimeCheck,
         },
         ttlSec,

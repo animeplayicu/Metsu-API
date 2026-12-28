@@ -233,9 +233,9 @@ function jikanToCard(row) {
 
 async function backupHome() {
   const [airingRes, seasonalRes, popularRes] = await Promise.all([
-    fetchJsonSafe("https://api.jikan.moe/v4/top/anime?filter=airing&limit=25&sfw=true", {}, 3500).catch(() => null),
-    fetchJsonSafe("https://api.jikan.moe/v4/seasons/now?limit=25&sfw=true", {}, 3500).catch(() => null),
-    fetchJsonSafe("https://api.jikan.moe/v4/top/anime?filter=bypopularity&limit=25&sfw=true", {}, 3500).catch(() => null),
+    fetchJsonSafe("https://api.jikan.moe/v4/top/anime?filter=airing&limit=25&sfw=true", {}, 5000).catch(() => null),
+    fetchJsonSafe("https://api.jikan.moe/v4/seasons/now?limit=25&sfw=true", {}, 5000).catch(() => null),
+    fetchJsonSafe("https://api.jikan.moe/v4/top/anime?filter=bypopularity&limit=25&sfw=true", {}, 5000).catch(() => null),
   ]);
   const [trending, seasonal, popular] = await resolveMalGroups(
     (airingRes?.data || []).map(jikanToCard).filter(Boolean),
@@ -336,7 +336,7 @@ async function fetchPrimaryHome() {
     }
   `;
 
-  const data = await queryAniList(q, { season, year }, 1600, false);
+  const data = await queryAniList(q, { season, year }, 5000, true);
   const trending = (data?.trending?.media || []).map(normalizeCard).filter(Boolean);
   const seasonal = (data?.seasonal?.media || []).map(normalizeCard).filter(Boolean);
   const popular  = (data?.popular?.media  || []).map(normalizeCard).filter(Boolean);
