@@ -634,43 +634,83 @@ async function handleCnoLibrary(request, reqUrl, env = {}, ctx = null) {
  */
 // Internal attribution only. Never expose diagnostics or signed URLs in response headers.
 // Cache only complete responses and stop before explicit URL expiry.
-export function mediaCachePolicy(seconds, response, urls, now = Date.now(), browser = seconds, allowSignedSegment = false) {
+export function mediaCachePolicy(seconds, response, urls, now = Date.now(), browser = seconds, allowSignedSegment = false, diagnostic = {}) {
+  const reject = reason => { diagnostic.reason = reason; return "no-store"; };
   const h = response.headers;
   const age = Number(h.get("age") || 0);
-  if (h.has("set-cookie") || h.has("content-range") || !Number.isSafeInteger(age) || age < 0 ||
-      (h.get("vary") || "").split(",").some(v => !/^(origin|accept-encoding)?$/i.test(v.trim()))) return "no-store";
-  const control = ["cache-control","cdn-cache-control","cloudflare-cdn-cache-control"]
-    .map(k => h.get(k)).filter(Boolean).join(",");
-  if (h.has("expires")) seconds = Math.min(seconds, Math.floor((Date.parse(h.get("expires")) - now)/1000));
-  if (response.status !== 200 || /\b(?:no-store|private|no-cache)\b/i.test(control)) return "no-store";
-  for (const match of control.matchAll(/\b(?:s-maxage|max-age)="?(\d+)/gi))
-    seconds = Math.min(seconds, Number(match[1]) - age);
-  for (const value of urls) {
-    if (!value) continue;
-    const url = new URL(value);
-    if (/\.(?:key|bin)$/i.test(url.pathname) || url.username || url.password) return "no-store";
-    for (const [name, raw] of url.searchParams) {
-      if (/^(?:token|sig|signature|auth|key|jwt|policy|hdnts|x-amz-.+|x-goog-.+)$/i.test(name)) {
-        if (!allowSignedSegment) return "no-store";
-        seconds = Math.min(seconds, 900);
-        browser = Math.min(browser, 300);
-        continue;
+  if (response.status !== 200 || h.has("content-range")) return reject("partial");
+  if (h.has("set-cookie")) return reject("set-cookie");
+  if (!Number.isSafeInteger(age) || age < 0) return reject("invalid-age");
+  if ((h.get("vary") || "").split(",").some(v => !/^(origin|accept-encoding)?$/i.test(v.trim())))
+    return reject("vary");
+
+  const controls = ["cache-control","cdn-cache-control","cloudflare-cdn-cache-control"]
+    .map(k => h.get(k) || "");
+  const directives = controls.join(",");
+  if (/\b(?:no-store|private|no-cache)\b/i.test(directives)) return reject("upstream-restricted");
+  const parsed = urls.filter(Boolean).map(value => new URL(value));
+  const publicMedia = /(?:^|,)\s*public\s*(?:,|$)/i.test(controls[0]);
+  // Only promote content-addressed public files with an explicit upstream lifetime.
+  if (seconds === 604800 && allowSignedSegment && publicMedia &&
+      /(?:^|,)\s*immutable\s*(?:,|$)/i.test(controls[0]) &&
+      /\b(?:s-maxage|max-age)\s*=/i.test(controls[0]) &&
+      parsed.length && parsed.every(u => u.pathname === "/proxy" ||
+        (!u.search && /[./_-][a-f0-9]{16,64}\.(ts|m4s)$/i.test(u.pathname))) &&
+      parsed.some(u => u.pathname !== "/proxy")) seconds = 31536000;
+
+  // Shared caches use s-maxage in preference to max-age within each policy.
+  for (const [i, control] of controls.entries()) {
+    let shared = Infinity, client = Infinity;
+    for (const part of control.split(",")) {
+      if (!/^\s*(s-maxage|max-age)\b/i.test(part)) continue;
+      const match = /^\s*(s-maxage|max-age)\s*=\s*(\d+|"\d+")\s*$/i.exec(part);
+      if (!match) return reject("invalid-ttl");
+      const ttl = Number(match[2].replaceAll('"',"")) - age;
+      if (match[1].toLowerCase() === "s-maxage") shared = Math.min(shared,ttl);
+      else client = Math.min(client,ttl);
+    }
+    if (i === 0) {
+      if (client === Infinity && h.has("expires")) {
+        const expires = Math.floor((Date.parse(h.get("expires")) - now)/1000);
+        client = Number.isFinite(expires) ? expires : 0;
       }
+      browser = Math.max(0, Math.min(browser,client));
+    }
+    seconds = Math.min(seconds, shared === Infinity ? client : shared);
+  }
+  if (!(seconds > 0)) return reject("upstream-expired");
+  for (const url of parsed) {
+    if (/\.(?:key|bin)$/i.test(url.pathname) || url.username || url.password) return reject("sensitive");
+    let signed = false, expires = false;
+    for (const [name,raw] of url.searchParams) {
+      if (/^(?:token|sig|signature|auth|key|jwt|policy|hdnts|x-amz-.+|x-goog-.+)$/i.test(name)) signed = true;
       if (!/^(exp|expires|expiry)$/i.test(name)) continue;
-      if (!/^\d{10}(?:\d{3})?$/.test(raw)) return "no-store";
+      if (!/^\d{10}(?:\d{3})?$/.test(raw)) return reject("invalid-expiry");
       const end = Number(raw) * (raw.length > 10 ? 1 : 1000);
-      seconds = Math.min(seconds, Math.floor((end - now) / 1000) - 5);
+      seconds = Math.min(seconds, Math.floor((end-now)/1000)-5);
+      expires = true;
+    }
+    if (signed) {
+      if (!allowSignedSegment || !expires || !publicMedia) return reject("signed");
+      seconds = Math.min(seconds,900);
+      browser = Math.min(browser,300);
     }
   }
-  return seconds > 0 ? "public, max-age=" + Math.min(browser, seconds) + ", s-maxage=" + seconds : "no-store";
+  if (seconds <= 0) return reject("url-expired");
+  diagnostic.reason = "eligible";
+  return "public, max-age=" + Math.min(browser, seconds) + ", s-maxage=" + seconds;
 }
+
+// Internal only. Never put upstream URLs, credentials or diagnostics on the wire.
+const diagnostics = new WeakMap();
+export const proxyDiagnostic = response => diagnostics.get(response);
 
 const upstreamErrors = new WeakSet();
 export function isUpstreamError(response) {
   return upstreamErrors.has(response);
 }
 
-async function handleRequest(request, env = {}, ctx = null) {
+async function handleRequest(request, env = {}, ctx = null, diagnostic = {}) {
   const corsHeaders = getDynamicCorsHeaders(request);
   const proxySecret = getProxySecret(env);
 
@@ -857,13 +897,18 @@ async function handleRequest(request, env = {}, ctx = null) {
     });
   }
 
+  const hostname = targetUrl.hostname;
+  diagnostic.provider = /(^|\.)(settlar\.io|anipm\.pk)$/.test(hostname) ? "pam"
+    : /(^|\.)(flixcloud\.cc|fernbucket\.cc|lostdreamland\.cc|cometcdn\.top|polarcdn\.top|ignitecdn\.top)$/.test(hostname) ? "flix"
+    : /(^|\.)(megaplay\.buzz|nexabloom\.top)$/.test(hostname) ? "mega" : "other";
   const publicGet = request.method === "GET" && !proxySecret &&
     !["authorization","x-proxy-secret"].some(k => request.headers.has(k)) &&
     !["sig","token","raw"].some(k => reqUrl.searchParams.has(k));
   function policy(edge, browser, allowSignedSegment = false) {
     return publicGet ? mediaCachePolicy(edge, upstreamResponse,
-      [reqUrl, targetUrl, finalBaseUrl], Date.now(), browser, allowSignedSegment) : "no-store";
+      [reqUrl, targetUrl, finalBaseUrl], Date.now(), browser, allowSignedSegment, diagnostic) : "no-store";
   }
+  if (!publicGet) diagnostic.reason = "request-restricted";
   const isFlixCatalog = (targetUrl.hostname === "flixcloud.cc" && targetUrl.pathname === "/videos/raw") ||
     (["reanime.cz", "reanime.bz"].includes(targetUrl.hostname) && targetUrl.pathname.startsWith("/api/flix/"));
   const cache = publicGet && !isFlixCatalog && typeof caches !== "undefined" ? caches.default : null;
@@ -1214,6 +1259,7 @@ async function handleRequest(request, env = {}, ctx = null) {
     finalBaseUrl.includes(".mp4");
 
   if (isMp4) {
+    diagnostic.reason = "mp4";
     const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("Content-Type", "video/mp4");
     responseHeaders.set("Accept-Ranges", "bytes");
@@ -1240,6 +1286,7 @@ async function handleRequest(request, env = {}, ctx = null) {
 
   // A byte range is not a complete object. Preserve offsets and never cache as HTTP 200.
   if (upstreamResponse.status === 206 && range && upstreamResponse.headers.has("content-range")) {
+    diagnostic.reason = "partial";
     const headers = new Headers(corsHeaders);
     for (const field of ["content-range", "accept-ranges", "content-type"]) {
       const value = upstreamResponse.headers.get(field);
@@ -1352,6 +1399,7 @@ async function handleRequest(request, env = {}, ctx = null) {
 
       const unsafeChildren = /#EXT-X-(?:SESSION-)?KEY:|[?&](?:sig|token|key|exp|expires|expiry|signature|auth)=/i.test(playlist + "\n" + rewritten);
       const vod = /^#EXT-X-ENDLIST\s*$/m.test(playlist);
+      diagnostic.reason = unsafeChildren || hasShortLivedChildren ? "protected-playlist" : "dynamic-playlist";
       const cacheControl = hasShortLivedChildren || unsafeChildren || isGotakuPlaylist || (!isMaster && !vod)
         ? "no-store, no-cache, must-revalidate"
         : policy(isMaster ? 300 : 3600, isMaster ? 30 : 60);
@@ -1532,7 +1580,7 @@ async function handleRequest(request, env = {}, ctx = null) {
       }
     }
 
-    const subtitleTTL = policy(2592000, 86400, true);
+    const subtitleTTL = policy(2592000, 86400);
     return new Response(vttText, {
       status: upstreamResponse.status,
       headers: {
@@ -1562,7 +1610,10 @@ async function handleRequest(request, env = {}, ctx = null) {
   }
 
   const responseHeaders = new Headers(corsHeaders);
-  if (isTs || (segmentBytes.length > 0 && segmentBytes[0] === 0x47)) {
+  // Generic binary MIME is common for TS. One leading G alone is insufficient.
+  const verifiedTs = segmentBytes.length >= 3 * 188 && segmentBytes[0] === 0x47 &&
+    segmentBytes[188] === 0x47 && segmentBytes[376] === 0x47;
+  if (isTs || verifiedTs || segmentBytes[0] === 0x47) {
     responseHeaders.set("Content-Type", "video/mp2t");
   } else if (rawContentType) {
     responseHeaders.set("Content-Type", rawContentType);
@@ -1573,7 +1624,8 @@ async function handleRequest(request, env = {}, ctx = null) {
   responseHeaders.set("Content-Length", String(segmentBytes.byteLength));
   responseHeaders.set("Accept-Ranges", "bytes");
 
-  const edgeCacheSetting = segmentBytes.length && (isTs ||
+  diagnostic.reason ||= "unrecognized-media";
+  const edgeCacheSetting = segmentBytes.length && (verifiedTs ||
     /^video\/(?:mp2t|iso\.segment)\b/i.test(rawContentType)) &&
     !/text\/html|application\/json/i.test(rawContentType)
     ? policy(604800, 86400, true) : "no-store";
@@ -1983,7 +2035,10 @@ function servePlayerUI(proxyOrigin, initialUrl = "", initialKey = "", initialRef
 // Support both Cloudflare Workers & Cloudflare Pages Functions
 export default {
   async fetch(request, env = {}, ctx = null) {
-    const response = await handleRequest(request, env, ctx);
+    const diagnostic = {};
+    const response = await handleRequest(request, env, ctx, diagnostic);
+    if (response.status >= 400) diagnostic.reason = "error";
+    diagnostics.set(response, diagnostic);
     if (response.status >= 400) {
       for (const name of ["Cache-Control","CDN-Cache-Control","Cloudflare-CDN-Cache-Control"])
         response.headers.set(name, "no-store");

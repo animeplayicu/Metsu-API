@@ -3,6 +3,7 @@ import { episodeTransfer } from "./core/episode-transfer.js";
 import { timingSafeEqual } from "node:crypto";
 import { serveRequest, sendBody } from "./core/media-delivery.js";
 import { createPlaybackLimit } from "./core/playback-limit.js";
+import { proxyDiagnostic } from "./proxy/_worker.js";
 import http from "node:http";
 import worker from "./index.js";
 import { validateRequestOrigin } from "./core/auth-origins.js";
@@ -32,6 +33,7 @@ async function nodeToRequest(req, signal) {
 
 // Count origin traffic only. Edge hits never reach this process.
 const proxyStats = new Map();
+const cacheReasons = new Map();
 const playbackLimit = createPlaybackLimit(process.env);
 setInterval(() => {
   const playback = playbackLimit.report();
@@ -39,9 +41,12 @@ setInterval(() => {
   if (!proxyStats.size) return;
   console.log("[proxy/min]", JSON.stringify(Object.fromEntries(proxyStats)));
   proxyStats.clear();
+  console.log("[proxy-cache/min]", JSON.stringify(Object.fromEntries(cacheReasons)));
+  cacheReasons.clear();
 }, 60000).unref();
 
 const server = http.createServer(async (req, res) => {
+  let diagnostic;
   const pathname = req.url.split("?")[0];
   // Proxy queries can contain signed media URLs and playlist keys.
   if (pathname === "/proxy" || pathname.startsWith("/proxy/")) {
@@ -50,6 +55,9 @@ const server = http.createServer(async (req, res) => {
       const kind = /mpegurl/i.test(type) ? "playlist" : /^video\//i.test(type) ? "video" : "other";
       const key = kind + "/" + res.statusCode + (/s-maxage=/i.test(res.getHeader("cache-control") || "") ? "/eligible" : "/other");
       proxyStats.set(key, (proxyStats.get(key) || 0) + 1);
+      const reason = diagnostic?.reason || (key.endsWith("/eligible") ? "eligible" : "unclassified");
+      const bucket = [diagnostic?.provider || "other", kind, reason].join("/");
+      cacheReasons.set(bucket, (cacheReasons.get(bucket) || 0) + 1);
     });
   } else {
     console.log(`→ ${req.method} ${pathname}`);
@@ -103,6 +111,7 @@ const server = http.createServer(async (req, res) => {
       /^\/(?:health$|(?:v2\/)?api\/anime\/(?:home|recent|info|eps|search|schedule|audio|servers|[^/]+\/episodes)(?:\/|$))/.test(pathname);
     const started = measure ? performance.now() : 0;
     const result = await serveRequest(request, r => worker.fetch(r, process.env));
+    diagnostic = proxyDiagnostic(result);
     const response = await episodeTransfer(request, result);
     if (res.destroyed) return response.body?.cancel().catch(() => {});
 

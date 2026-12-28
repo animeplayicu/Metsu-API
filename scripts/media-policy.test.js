@@ -21,7 +21,8 @@ test("seven-day edge limit, browser limit, Age and credentials", () => {
   for (const path of ["x.key","x.ts?sig=a","x.ts?token=a","x.ts?exp=invalid"])
     assert.equal(policy({},path),"no-store");
   assert.equal(
-    mediaCachePolicy(604800, new Response(null), ["https://example.org/x.ts?token=abc"], Date.now(), 86400, true),
+    mediaCachePolicy(604800, new Response(null,{headers:{"cache-control":"public"}}),
+      ["https://example.org/x.ts?token=abc&exp=1800001800"], 1800000000000, 86400, true),
     "public, max-age=300, s-maxage=900"
   );
   assert.equal(
