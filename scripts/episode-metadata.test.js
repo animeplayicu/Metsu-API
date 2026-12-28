@@ -63,14 +63,14 @@ test("recent aliases paginate one feed, preserve prior rows on outage", async t 
   await syncRecent(true);
   const [a, headers] = await route("/v2/api/anime/recent?limit=2");
   const [b] = await route("/api/recent?page=2&per_page=2");
-  assert.match(headers, /max-age=30, s-maxage=120,/);
+  assert.match(headers, /max-age=30, s-maxage=300,/);
   for (const path of ["/recent", "/api/recent", "/api/anime/recent", "/v2/api/recent", "/v2/api/anime/recent"]) {
     const [, cache] = await route(path);
     assert.equal(cache, headers);
     assert.equal((await route(path + "?page=99"))[1], "no-store");
   }
   Date.now.mock.mockImplementation(() => now + 60000);
-  assert.match((await route("/recent"))[1], /s-maxage=60,/);
+  assert.match((await route("/recent"))[1], /s-maxage=300,/);
   assert.equal(a.total, 3);
   assert.equal(b.has_next_page, false);
   assert.equal(new Set([...a.results,...b.results].map(x => x.anilist_id + ":" + x.ep_num)).size, 3);
@@ -191,11 +191,15 @@ test("exact episode uses ReAnime dub and incomplete sources cannot confirm a neg
 
 test("finished info, audio aliases and schedule use their own edge lifetimes", async t => {
   const id = 999005;
-  t.mock.method(globalThis, "fetch", async url => {
-    if (url.includes("graphql.anilist.co")) return response({data:{Media:{id,status:"FINISHED",title:{english:"Demo"}}}});
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url.includes("graphql.anilist.co")) {
+      if (String(init?.body || "").includes("airingSchedules")) {
+        return response({data:{Page:{airingSchedules:[{id:1,episode:1,airingAt:Math.floor(Date.now()/1000),media:{id,title:{english:"Demo"},isAdult:false}}]}}});
+      }
+      return response({data:{Media:{id,status:"FINISHED",title:{english:"Demo"}}}});
+    }
     if (url.includes("/series/")) return response({data:{anilistId:id,title:"Demo",status:"Finished",
       episodeList:[{number:1,available:{sub:true,dub:true}}]}});
-    if (url.includes("/schedule?")) return response({schedule:[{episodes:[{anilist_id:id,episode_number:1,air_type:"sub",episode_date:date}]}]});
     return response({});
   });
   assert.match((await route("/v2/api/anime/info/"+id))[1], /s-maxage=2592000,/);

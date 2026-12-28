@@ -75,20 +75,22 @@ export async function combinedSearch(vars, primary) {
   const start = (vars.page - 1) * vars.perPage;
   const end = start + vars.perPage;
   let state = await getAsync(key);
-  state = isFresh(state) ? state.data : { rows: [], batch: 0, more: [true,true,true], partial: false };
+  state = isFresh(state) ? state.data : { rows: [], batch: 0, more: [true, true, false], partial: false };
   // Fixed upstream batches let different UI page sizes share one ranked result set.
   const maxSteps = Math.min(12, Math.max(2, Math.ceil((end - state.rows.length) / 50) + 2));
   for (let step = 0; step < maxSteps && state.rows.length < end && state.more.some(Boolean); step++) {
     const prev = state;
     state = await singleFlight(key + ":" + prev.batch, async () => {
       const args = { ...vars, page: prev.batch + 1, perPage: 50 };
-      const pages = await Promise.all([
-        prev.more[0] && guarded("al", () => primary(args)),
-        prev.more[1] && guarded("pm", () => searchAniPM(args)),
-        prev.more[2] && guarded("re", () => reanime(args))
+      const [pm, re] = await Promise.all([
+        prev.more[0] && guarded("pm", () => searchAniPM(args)),
+        prev.more[1] && guarded("re", () => reanime(args))
       ]);
+      // Only fall back to AniList when both AniPM and ReAnime are unavailable/down.
+      const al = (!pm && !re) ? await guarded("al", () => primary(args)) : null;
+      const pages = [pm, re, al];
       if (!pages.some(Boolean)) return null;
-      const partial = Boolean(prev.partial) || pages.some((p, i) => prev.more[i] && !p);
+      const partial = Boolean(prev.partial) || (!al && ((prev.more[0] && !pm) || (prev.more[1] && !re))) || Boolean(al);
       const existing = new Set(prev.rows.map(m => m.id));
       const added = mergeSearch(pages.map(p => p?.media || []), vars.search).filter(m => !existing.has(m.id));
       const rows = prev.rows.concat(added);

@@ -21,7 +21,7 @@ test("valid empty search caches at most one minute", async t=>{
   const a=await search("nothing");
   assert.deepEqual(a.results,[]);
   assert.match(a.cache,/s-maxage=60,/);
-  assert.equal(f.mock.callCount(),3);
+  assert.equal(f.mock.callCount(),2);
 });
 test("advanced filters and browse stay on AniList",()=>{
   const vars={search:"Demo",sort:["POPULARITY_DESC"]};
@@ -36,17 +36,21 @@ test("secondary MAL match only when unambiguous, distinct seasons kept",()=>{
   assert.equal(merged.length,2);
   assert.equal(merged[0].title.native,"native");
 });
-test("all three providers healthy retain 30 minute title cache", async t=>{
-  t.mock.method(globalThis,"fetch",async url=>url.includes("anilist")
-    ? Response.json({data:{Page:{media:[{id:21,title:{english:"One Piece"}}]}}})
-    : empty(url));
+test("healthy AniPM and ReAnime retain 30 minute title cache without calling AniList", async t=>{
+  let alCalls=0;
+  t.mock.method(globalThis,"fetch",async url=>{
+    if(url.includes("anilist")){alCalls++;return empty(url);}
+    if(url.includes("ani.pm")) return Response.json({data:[{anilistId:21,malId:21,title:"One Piece",adult:false,status:"Releasing"}],page:1,limit:50,total:1});
+    return empty(url);
+  });
   assert.match((await search("OnePiece")).cache,/s-maxage=1800,/);
+  assert.equal(alCalls,0);
 });
-test("timeout returns combined AniPM and ReAnime, deduplicates before slicing",async t=>{
+test("combines AniPM and ReAnime, deduplicates before slicing",async t=>{
   const calls=[];
   t.mock.method(globalThis,"fetch",async url=>{
     calls.push(url);
-    if(url.includes("anilist")) throw Error("timeout");
+    if(url.includes("anilist")) throw Error("should not call anilist");
     const row={anilistId:101922,malId:38000,title:"Demo",adult:false,status:"Finished Airing"};
     if(url.includes("ani.pm"))return Response.json({data:[row,row,{...row,adult:true,anilistId:21}],page:1,limit:50,total:3});
     return Response.json({offset:0,total:4,results:[101922,20,25,27].map(id=>({
@@ -60,19 +64,24 @@ test("timeout returns combined AniPM and ReAnime, deduplicates before slicing",a
   assert.equal(a.total,3);
   assert.equal(b.results[0].anilist_id,25);
   assert.equal(b.has_next_page,false);
-  assert.match(a.cache,/s-maxage=300,/);
-  assert.equal(calls.length,3);
+  assert.match(a.cache,/s-maxage=1800,/);
+  assert.equal(calls.length,2);
 });
-test("429 cooldown and all-source outage",async t=>{
+test("AniList fallback when both AniPM and ReAnime fail, and all-source outage",async t=>{
   let calls=0;
+  let failAl=false;
   t.mock.method(globalThis,"fetch",async url=>{
-    if(url.includes("anilist")){calls++;return new Response(null,{status:429});}
-    if(url.includes("outage"))return new Response(null,{status:502});
+    if(url.includes("anilist")){calls++;return failAl?new Response(null,{status:429}):Response.json({data:{Page:{media:[{id:21,title:{english:"One Piece"}}]}}});}
+    if(url.includes("outage")||url.includes("fallback"))return new Response(null,{status:502});
     return empty(url);
   });
   assert.equal((await search("retry")).status,200);
-  assert.equal((await search("other")).status,200);
+  assert.equal(calls,0);
+  const fb=await search("fallback");
+  assert.equal(fb.status,200);
+  assert.match(fb.cache,/s-maxage=300,/);
   assert.equal(calls,1);
+  failAl=true;
   const bad=await search("outage");
   assert.equal(bad.status,503);
   assert.equal(bad.cache,"no-store");

@@ -23,13 +23,13 @@ test("home shares refreshes, recovers from 403 and bounds fallback lifetime", as
       return Response.json({ data: { trending: { media: [{ id: 22, title: card.title }] } } });
     }
     if (!online) throw Error("offline");
-    return Response.json({ trending: [card, card, { ...card, anilist_id: 99 }, { ...card, adult: true }] });
+    return Response.json({ data: [{ mal_id: 21, title: "Demo", images: { jpg: { large_image_url: card.cover_image.large } } }] });
   });
   const url = new URL("https://example.org/v2/api/anime/home");
   const load = () => handleOgRoutes(new Request(url), {}, url.pathname, url);
   const [first, second] = await Promise.all([load(), load()]);
-  assert.equal(calls, 2);
-  assert.equal(first.headers.get("X-Home-Source"), "reanime");
+  assert.equal(calls, 4);
+  assert.equal(first.headers.get("X-Home-Source"), "jikan");
   assert.match(first.headers.get("cache-control"), /max-age=300, s-maxage=300,/);
   assert.deepEqual((await second.json()).trending.map(x => x.anilist_id), [21]);
   now += 200000;
@@ -45,8 +45,8 @@ test("home shares refreshes, recovers from 403 and bounds fallback lifetime", as
   now += 31000;
   const fresh = await load();
   assert.equal(fresh.headers.get("X-Home-Source"), "anilist");
-  assert.match(fresh.headers.get("cache-control"), /max-age=300, s-maxage=300,/);
-  assert.match(fresh.headers.get("Cloudflare-CDN-Cache-Control"), /max-age=300,/);
+  assert.match(fresh.headers.get("cache-control"), /max-age=300, s-maxage=86400,/);
+  assert.match(fresh.headers.get("Cloudflare-CDN-Cache-Control"), /max-age=86400,/);
 
   // Hold the upstream response open while multiple readers hit the refresh window.
   const pending = Promise.withResolvers();
@@ -55,7 +55,7 @@ test("home shares refreshes, recovers from 403 and bounds fallback lifetime", as
     calls++;
     return pending.promise;
   });
-  now += 3299000;
+  now += 82799000;
   await load();
   assert.equal(calls, beforeRefresh);
   now += 1000;
@@ -64,7 +64,7 @@ test("home shares refreshes, recovers from 403 and bounds fallback lifetime", as
     assert.equal((await response.json()).trending[0].anilist_id, 22);
   }
   assert.equal(calls, beforeRefresh + 1);
-  now += 301000;
+  now += 3601000;
   const expired = load();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, beforeRefresh + 1);

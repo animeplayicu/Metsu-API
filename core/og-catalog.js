@@ -202,44 +202,55 @@ const CARD_FIELDS = `
   description(asHtml: false)
 `;
 
-function homeCards(rows) {
-  const cards = new Map();
-  for (const row of Array.isArray(rows) ? rows : []) {
-    if (!row || row.adult || row.is_adult || (Array.isArray(row.genres) && row.genres.includes("Hentai"))) continue;
-    const image = row.cover_image;
-    const cover = image?.extra_large || image?.large || image?.medium;
-    // ReAnime trending omits anilist_id. Only accept the canonical AniList cover path.
-    const match = /^https:\/\/(?:s\d+\.)?anilist\.co\/file\/anilistcdn\/media\/anime\/cover\/(?:large|medium|small)\/[a-z]*(\d+)-/i.exec(cover);
-    const id = Number(row.anilist_id ?? match?.[1]);
-    if (!Number.isSafeInteger(id) || id <= 0 || id > 0xffffffff || cards.has(id) ||
-        (match && Number(match[1]) !== id) || !(row.title?.english || row.title?.romaji)) continue;
-    const card = normalizeCard({
-      id, title: row.title, status: row.status, format: row.format, genres: row.genres,
-      season: row.season, seasonYear: row.season_year, duration: row.duration,
-      episodes: row.episodes, averageScore: row.average_score, description: row.description,
-      coverImage: { extraLarge: cover, large: image?.large, color: image?.color },
-      bannerImage: row.banner_image
-    });
-    card.mal_id = Number(row.mal_id) || null;
-    card.clear_logo = row.clearart || null;
-    cards.set(id, card);
-  }
-  return [...cards.values()];
+function jikanToCard(row) {
+  if (!row?.mal_id) return null;
+  const genres = Array.isArray(row.genres) ? row.genres.map(g => g.name).filter(Boolean) : [];
+  if (genres.includes("Hentai") || row.rating === "Rx - Hentai") return null;
+  const img = row.images?.jpg?.large_image_url || row.images?.jpg?.image_url || row.images?.webp?.large_image_url || "";
+  const statusMap = { "Currently Airing": "RELEASING", "Finished Airing": "FINISHED", "Not yet aired": "NOT_YET_RELEASED" };
+  const card = normalizeCard({
+    id: Number(row.mal_id),
+    idMal: Number(row.mal_id),
+    type: "ANIME",
+    title: { english: row.title_english || row.title || "", romaji: row.title || "", native: row.title_japanese || "" },
+    status: statusMap[row.status] || String(row.status || "FINISHED").toUpperCase(),
+    format: String(row.type || "TV").toUpperCase(),
+    genres,
+    season: row.season ? String(row.season).toUpperCase() : null,
+    seasonYear: row.year || row.aired?.prop?.from?.year || null,
+    episodes: row.episodes || null,
+    averageScore: row.score ? Math.round(Number(row.score) * 10) : 0,
+    description: row.synopsis || "",
+    coverImage: { extraLarge: img, large: img, medium: img, color: null },
+    bannerImage: img,
+  });
+  if (!card) return null;
+  card.id = null;
+  card.anilist_id = null;
+  card.mal_id = Number(row.mal_id);
+  return card;
 }
 
 async function backupHome() {
-  const feed = await fetchJsonSafe("https://reanime.cz/api/v1/home", {}, 2300);
-  const trending = homeCards(feed?.trending);
+  const [airingRes, seasonalRes, popularRes] = await Promise.all([
+    fetchJsonSafe("https://api.jikan.moe/v4/top/anime?filter=airing&limit=25&sfw=true", {}, 3500).catch(() => null),
+    fetchJsonSafe("https://api.jikan.moe/v4/seasons/now?limit=25&sfw=true", {}, 3500).catch(() => null),
+    fetchJsonSafe("https://api.jikan.moe/v4/top/anime?filter=bypopularity&limit=25&sfw=true", {}, 3500).catch(() => null),
+  ]);
+  const [trending, seasonal, popular] = await resolveMalGroups(
+    (airingRes?.data || []).map(jikanToCard).filter(Boolean),
+    (seasonalRes?.data || []).map(jikanToCard).filter(Boolean),
+    (popularRes?.data || []).map(jikanToCard).filter(Boolean),
+  );
   if (!trending.length) return null;
-  const latest = homeCards(feed.latest_aired);
-  const upcoming = homeCards(feed.upcoming);
+  const pool = popular.length ? popular : trending;
   return {
     trending,
-    seasonal: latest.length ? latest : trending,
-    popular: trending,
-    top: [...trending].sort((a, b) => b.average_score - a.average_score),
-    movies: homeCards(feed.new_on_site).filter(card => card.format === "MOVIE"),
-    upcoming
+    seasonal: seasonal.length ? seasonal : trending,
+    popular: pool,
+    top: [...pool].sort((a, b) => (b.average_score || 0) - (a.average_score || 0)),
+    movies: pool.filter(card => card.format === "MOVIE"),
+    upcoming: [],
   };
 }
 
@@ -250,7 +261,7 @@ export function getHomeResult() {
     if (!isFresh(cached)) return refreshHome(key);
     const ttl = Math.max(1, Math.floor((cached.expiresAt - Date.now()) / 1000));
     // Start one refresh on demand, at most one edge cache interval before expiry.
-    const leadSeconds = cached.data.source === "anilist" ? 300 : 30;
+    const leadSeconds = cached.data.source === "anilist" ? 3600 : 30;
     if (cached.data.home && ttl <= leadSeconds) {
       void refreshHome(key).catch(error => console.warn("[home] refresh failed", error.message));
     }
@@ -272,7 +283,7 @@ function refreshHome(key) {
       ]);
       home = backup;
       saveSnapshot = Boolean(backup && !previous?.data?.primary);
-      source = "reanime";
+      source = "jikan";
       if (!home) {
         home = previous?.data?.home;
         source = "snapshot";
@@ -284,7 +295,7 @@ function refreshHome(key) {
         }
       }
     }
-    const ttl = !home ? 30 : source === "anilist" ? 3600 : 300;
+    const ttl = !home ? 30 : source === "anilist" ? 86400 : 300;
     if (saveSnapshot) {
       await setAsync(key + ":last", { home, primary: source === "anilist" }, 86400000);
     }
@@ -406,12 +417,39 @@ async function fetchMetaJson(url, timeoutMs = 4500) {
   }
 }
 
-async function fetchReanimeAnime(anilistId, title) {
-  if (!title) return null;
-  const search = await fetchMetaJson(`https://reanime.bz/api/v1/search?q=${encodeURIComponent(title)}&limit=10`, 4000);
-  const hit = (search?.results || []).find((x) => Number(x?.anilist_id) === Number(anilistId));
-  if (!hit?.anime_id) return null;
-  return fetchMetaJson(`https://reanime.bz/api/v1/anime/${encodeURIComponent(hit.anime_id)}`, 4500);
+async function jikanMediaFallback(anilistId) {
+  const mapRes = await fetchMetaJson(`https://api.ani.zip/mappings?anilist_id=${anilistId}`, 3500);
+  const malId = Number(mapRes?.mappings?.mal_id) || 0;
+  if (!malId) return null;
+  const full = await fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/full`, 3500);
+  const jd = full?.data;
+  if (!jd) return null;
+  const img = jd.images?.jpg?.large_image_url || jd.images?.jpg?.image_url || "";
+  const zipImgs = Array.isArray(mapRes?.images) ? mapRes.images : [];
+  const pickZip = (type) => zipImgs.find(x => String(x?.coverType || "").toLowerCase() === type)?.url || "";
+  const poster = pickZip("poster") || img;
+  const banner = pickZip("fanart") || pickZip("banner") || poster;
+  const clearLogo = pickZip("clearlogo") || null;
+  const statusMap = { "Currently Airing": "RELEASING", "Finished Airing": "FINISHED", "Not yet aired": "NOT_YET_RELEASED" };
+  return {
+    id: Number(anilistId),
+    idMal: malId,
+    type: "ANIME",
+    format: String(jd.type || "TV").toUpperCase(),
+    status: statusMap[jd.status] || "FINISHED",
+    season: jd.season ? String(jd.season).toUpperCase() : null,
+    seasonYear: jd.year || jd.aired?.prop?.from?.year || null,
+    episodes: jd.episodes || null,
+    duration: parseInt(jd.duration, 10) || 24,
+    averageScore: jd.score ? Math.round(Number(jd.score) * 10) : 0,
+    genres: (jd.genres || []).map(g => g.name).filter(Boolean),
+    synonyms: jd.title_synonyms || [],
+    description: jd.synopsis || "",
+    title: { english: jd.title_english || jd.title || "", romaji: jd.title || "", native: jd.title_japanese || "" },
+    coverImage: { extraLarge: poster, large: poster, medium: poster },
+    bannerImage: banner,
+    clear_logo: clearLogo,
+  };
 }
 
 async function fetchMalUserRecs(malId) {
@@ -451,67 +489,21 @@ async function fetchMalUserRecs(malId) {
 }
 
 async function enrichFallbackInfo(anilistId, m, baseInfo) {
-  const title = m.title?.english || m.title?.romaji || "";
-  const reanimePromise = fetchReanimeAnime(anilistId, title);
   let malId = Number(m.idMal) || 0;
   if (!malId) {
     const mapRes = await fetchMetaJson(`https://api.ani.zip/mappings?anilist_id=${anilistId}`, 3500);
     malId = Number(mapRes?.mappings?.mal_id) || 0;
   }
 
-  const recommendations = id => fetchMetaJson(`https://api.jikan.moe/v4/anime/${id}/recommendations`, 2500);
-  const pendingRecs = malId ? recommendations(malId) : null;
-  const reanime = await reanimePromise;
-  if (!malId && reanime?.mal_id) malId = Number(reanime.mal_id) || 0;
-
-  const needJikanFull = !reanime;
   const [jikanRecs, jikanFull, jikanChars] = malId
     ? await Promise.all([
-        pendingRecs ?? recommendations(malId),
-        needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/full`, 3500) : Promise.resolve(null),
-        needJikanFull ? fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/characters`, 3500) : Promise.resolve(null),
+        fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/recommendations`, 2500),
+        fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/full`, 3500),
+        fetchMetaJson(`https://api.jikan.moe/v4/anime/${malId}/characters`, 3500),
       ])
     : [null, null, null];
 
-  if (reanime) {
-    const mainStudios = (reanime.studios || []).filter((s) => s.is_main).map((s) => s.name).filter(Boolean);
-    baseInfo.studios = mainStudios.length ? mainStudios : (reanime.studios || []).map((s) => s.name).filter(Boolean);
-    if (reanime.trailer?.id) baseInfo.trailer = reanime.trailer;
-    if (Array.isArray(reanime.tags)) {
-      baseInfo.tags = reanime.tags.filter((t) => !t.is_media_spoiler && t.name).slice(0, 12).map((t) => t.name);
-    }
-    if (Array.isArray(reanime.synonyms) && reanime.synonyms.length) baseInfo.synonyms = reanime.synonyms;
-    if (reanime.duration) baseInfo.duration = reanime.duration;
-    if (reanime.banner_image && (!baseInfo.banner || baseInfo.banner === baseInfo.img)) {
-      baseInfo.banner = reanime.banner_image;
-      baseInfo.banner_image = reanime.banner_image;
-    }
-    if (Array.isArray(reanime.characters)) {
-      baseInfo.characters = reanime.characters.slice(0, 12).map((c) => ({
-        id: c.id || c.character?.id,
-        name: c.name || c.character?.name || "",
-        role: c.role || "SUPPORTING",
-        image: c.image || c.character?.image || "",
-      })).filter((c) => c.name);
-    }
-    if (Array.isArray(reanime.relations)) {
-      baseInfo.relations = reanime.relations
-        .filter((r) => !r.type || String(r.type).toUpperCase() === "ANIME")
-        .map((r) => {
-          const aid = Number(r.anilist_id || r.id) || null;
-          return {
-            id: aid ? encodeOgId(aid) : null,
-            mal_id: r.mal_id,
-            anilist_id: aid,
-            relationType: r.relation_type || r.relationType || "RELATED",
-            format: r.format || "TV",
-            status: r.status || "FINISHED",
-            title: typeof r.title === "object" ? r.title : { english: r.title || "", romaji: r.title || "", native: "" },
-            img: r.cover_image?.extraLarge || r.cover_image?.large || r.cover_image || r.img || "",
-          };
-        });
-    }
-  } else if (jikanFull?.data) {
+  if (jikanFull?.data) {
     const jd = jikanFull.data;
     baseInfo.studios = (jd.studios || []).map((s) => s.name).filter(Boolean);
     if (jd.trailer?.youtube_id) {
@@ -614,7 +606,7 @@ async function loadAnimeInfo(id, cacheKey) {
   `;
 
   const data = await queryAniList(q, { id }, 7000).catch(() => null);
-  const m = data?.Media || await partnerMedia(id);
+  const m = data?.Media || await jikanMediaFallback(id) || await partnerMedia(id);
   if (!m) return { info: null, ttlSec: 60 };
 
   const base = normalizeCard(m);
@@ -870,102 +862,9 @@ export async function getOgSchedule(dateParam = null) {
   const cached = await getAsync(cacheKey);
   if (cached && isFresh(cached)) return cached.data;
 
-  // 1. Primary: ReAnime Schedule API (week -1, 0, +1) with sub/dub tags (skips raw)
-  try {
-    const tz = encodeURIComponent("UTC");
-    const [resPrev, resCurr, resNext] = await Promise.allSettled([
-      fetchJsonSafe(`https://reanime.cz/api/v1/schedule?tz=${tz}&week=-1`, {}, 5000),
-      fetchJsonSafe(`https://reanime.cz/api/v1/schedule?tz=${tz}&week=0`, {}, 5000),
-      fetchJsonSafe(`https://reanime.cz/api/v1/schedule?tz=${tz}&week=1`, {}, 5000),
-    ]);
-
-    const allDays = [];
-    if (resPrev.status === "fulfilled" && Array.isArray(resPrev.value?.schedule)) allDays.push(...resPrev.value.schedule);
-    if (resCurr.status === "fulfilled" && Array.isArray(resCurr.value?.schedule)) allDays.push(...resCurr.value.schedule);
-    if (resNext.status === "fulfilled" && Array.isArray(resNext.value?.schedule)) allDays.push(...resNext.value.schedule);
-
-    if (allDays.length) {
-      const items = [];
-      const seen = new Set();
-      for (const day of allDays) {
-        for (const ep of day.episodes || []) {
-          const airType = String(ep.air_type || "sub").toLowerCase();
-          if (airType === "raw") continue;
-
-          const anilistId = ep.anilist_id || ep.mal_id;
-          const uniqueKey = `${anilistId}_${ep.episode_number}_${airType}_${ep.episode_date}`;
-          if (seen.has(uniqueKey)) continue;
-          seen.add(uniqueKey);
-
-          const airDate = ep.episode_date ? new Date(ep.episode_date) : null;
-          const airMs = airDate && !Number.isNaN(airDate.getTime()) ? airDate.getTime() : Date.now();
-          const hdCover = ep.cover_image?.extra_large || ep.cover_image?.large || ep.cover_image?.medium || "";
-
-          const rawAid = ep.anilist_id || ep.mal_id || ep.anime_id;
-          const ogId = ep.anilist_id ? encodeOgId(ep.anilist_id) : String(rawAid);
-
-          items.push({
-            id: ogId,
-            anime_id: ogId,
-            anilist_id: ep.anilist_id || null,
-            mal_id: ep.mal_id || null,
-            airing_at: airMs,
-            aired_at: airMs,
-            airing_ep: ep.episode_number,
-            ep_num: ep.episode_number,
-            episode: ep.episode_number,
-            air_type: airType,
-            is_dub: airType === "dub",
-            subbed: ep.subbed || 0,
-            dubbed: ep.dubbed || 0,
-            title: {
-              english: ep.title?.english || ep.title?.romaji || ep.title?.user_preferred || "Untitled",
-              romaji: ep.title?.romaji || ep.title?.english || ep.title?.user_preferred || "Untitled",
-              native: ep.title?.native || "",
-            },
-            cover_image: {
-              extraLarge: hdCover,
-              large: ep.cover_image?.large || hdCover,
-              medium: ep.cover_image?.medium || hdCover,
-              small: ep.cover_image?.small || hdCover,
-            },
-            img: hdCover,
-            poster: hdCover,
-            banner: hdCover,
-            banner_image: hdCover,
-            format: ep.format || "TV",
-            color: ep.cover_image?.color || "#e4ae5d",
-            average_score: ep.average_score || 80,
-            duration: 24,
-            delayed: ep.airing_status === "delayed-air" ? (ep.delayed_text || "Delayed") : null,
-          });
-        }
-      }
-      if (items.length) {
-        const adjusted = await scheduledTimes(items, validDate);
-        if (adjusted.length) await setAsync(cacheKey, adjusted, 15 * 60_000);
-        return adjusted;
-      }
-    }
-  } catch {}
-
-  // Schedule fallback for the same UTC window.
+  // 1. Primary: AniList airingSchedules
   const dayStart = Math.floor(Date.UTC(validDate.getUTCFullYear(), validDate.getUTCMonth(), validDate.getUTCDate(), 0, 0, 0) / 1000) - 86400;
   const weekEnd = dayStart + 7 * 86400;
-  const schedule = await partner("schedule");
-  const rows = (Array.isArray(schedule) ? schedule : []).flatMap(s => {
-    const ms = Date.parse(s.airingAt);
-    if (s.adult || !s.anilistId || !s.episode || !(ms >= dayStart * 1000 && ms < weekEnd * 1000)) return [];
-    const card = normalizeCard({ id: s.anilistId, title: { english: s.title, native: s.nativeTitle }, coverImage: { large: s.poster } });
-    return [{ ...card, episode: s.episode, ep_num: s.episode, airing_ep: s.episode,
-      airingAt: ms / 1000, airing_at: ms, aired_at: ms, air_type: s.kind,
-      is_dub: s.kind === "dub", delayed: s.delayed ? "Delayed" : null }];
-  });
-  if (rows.length) {
-    const adjusted = await scheduledTimes(rows, validDate);
-    if (adjusted.length) await setAsync(cacheKey, adjusted, 15 * 60_000);
-    return adjusted;
-  }
   const q = `
     query ($start: Int, $end: Int) {
       Page(page: 1, perPage: 50) {
@@ -979,23 +878,44 @@ export async function getOgSchedule(dateParam = null) {
     }
   `;
 
-  const data = await queryAniList(q, { start: dayStart, end: weekEnd }, 7000);
-  const results = (data?.Page?.airingSchedules || [])
-    .filter((s) => s?.media && !s.media.isAdult)
-    .map((s) => ({
-      ...normalizeCard(s.media),
-      episode: s.episode,
-      ep_num: s.episode,
-      airing_ep: s.episode,
-      airingAt: s.airingAt,
-      airing_at: s.airingAt * 1000,
-      aired_at: s.airingAt * 1000,
-      air_type: "sub",
-      is_dub: false,
-    }));
+  try {
+    const data = await queryAniList(q, { start: dayStart, end: weekEnd }, 7000);
+    const results = (data?.Page?.airingSchedules || [])
+      .filter((s) => s?.media && !s.media.isAdult)
+      .map((s) => ({
+        ...normalizeCard(s.media),
+        episode: s.episode,
+        ep_num: s.episode,
+        airing_ep: s.episode,
+        airingAt: s.airingAt,
+        airing_at: s.airingAt * 1000,
+        aired_at: s.airingAt * 1000,
+        air_type: "sub",
+        is_dub: false,
+      }));
+    if (results.length) {
+      const adjusted = await scheduledTimes(results, validDate);
+      if (adjusted.length) await setAsync(cacheKey, adjusted, 15 * 60_000);
+      return adjusted;
+    }
+  } catch {}
 
-  const adjusted = await scheduledTimes(results, validDate);
-  if (adjusted.length) await setAsync(cacheKey, adjusted, 15 * 60_000);
+  // 2. Fallback: Jikan (MAL) schedules
+  const jikanSched = await fetchJsonSafe("https://api.jikan.moe/v4/schedules?sfw=true", {}, 4000).catch(() => null);
+  const [mapped] = await resolveMalGroups((jikanSched?.data || []).map(jikanToCard).filter(Boolean));
+  const fallbackRows = mapped.map(card => ({
+    ...card,
+    episode: card.episodes || 1,
+    ep_num: card.episodes || 1,
+    airing_ep: card.episodes || 1,
+    airingAt: Math.floor(validDate.getTime() / 1000),
+    airing_at: validDate.getTime(),
+    aired_at: validDate.getTime(),
+    air_type: "sub",
+    is_dub: false,
+  }));
+  const adjusted = await scheduledTimes(fallbackRows, validDate);
+  if (adjusted.length) await setAsync(cacheKey, adjusted, 5 * 60_000);
   return adjusted;
 }
 

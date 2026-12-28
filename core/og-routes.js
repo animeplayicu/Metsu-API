@@ -357,7 +357,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
     if (!home) return jsonWithHeaders({ error: "Home temporarily unavailable" }, 503,
       { "Cache-Control": "no-store", "Retry-After": String(ttl) });
     return jsonWithHeaders(railMap[path] ? home[railMap[path]] : home, 200, {
-      ...cdnCacheHeaders(Math.min(ttl, 300), 300, 60),
+      ...cdnCacheHeaders(source === "anilist" ? Math.min(ttl, 86400) : Math.min(ttl, 300), 300, 60),
       "X-Home-Source": source
     }, 0);
   }
@@ -371,7 +371,7 @@ export async function handleOgRoutes(request, env, rawPath, url) {
       { "Cache-Control": "no-store", "Retry-After": "30" });
     const seconds = recentTtl();
     return jsonWithHeaders(recent, 200, !recent._incomplete && recent.results?.length && seconds
-      ? cdnCacheHeaders(seconds, 30, 0)
+      ? cdnCacheHeaders(300, 30, 0)
       : { "Cache-Control": "no-store" }
     );
   }

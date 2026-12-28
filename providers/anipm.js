@@ -293,7 +293,9 @@ async function handleWatch(anilistId, audio, epNum, ctx = {}) {
   const episodes = Array.isArray(core.episodes) ? core.episodes : series.episodes;
   const providerEpisode = episodes.find((item) => episodeNumber(item) === Number(epNum));
   const packageInfo = initial.anipmPackages?.episodes?.[String(epNum)] ?? initial.packages?.episodes?.[String(epNum)] ?? series.packages?.[String(epNum)];
-  if (!providerEpisode || packageInfo?.[audio] !== true) throw new Error(`Ani.pm ${audio} episode ${epNum} is unavailable`);
+  if (!providerEpisode || packageInfo?.[audio] !== true) {
+    throw Object.assign(new Error(`Ani.pm ${audio} episode ${epNum} is unavailable`), { status: 404 });
+  }
   const selection = initial.settlarSelection;
   if (!selection) throw new Error("Ani.pm bootstrap is missing Settlar selection data");
   const currentSeries = { ...series, selection };
