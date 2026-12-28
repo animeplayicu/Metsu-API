@@ -15,6 +15,8 @@ import { getAsync, setAsync, isFresh } from "./smartcache.js";
 import { getAnimeViewsMap } from "./views.js";
 import { encodeOgId } from "./og-id.js";
 import { resolveMalGroups } from "./mal-links.js";
+import { fetchViaWarp } from "../proxy/_worker.js";
+import { getOutboundProxyUrl } from "./wreq.js";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const ANILIST_GQL = "https://graphql.anilist.co";
@@ -68,19 +70,27 @@ async function getAniListWebCreds() {
 }
 
 let titleSearchRetryAt = 0;
+let directCooldownUntil = 0;
 async function queryAniList(query, variables = {}, timeoutMs = 6000, useWebFallback = true) {
   if (!useWebFallback && Date.now() < titleSearchRetryAt) throw new Error("AniList search cooldown");
   const payload = JSON.stringify({ query, variables });
-  const res = await fetch(ANILIST_GQL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "User-Agent": UA,
-    },
-    body: payload,
-    signal: AbortSignal.timeout(timeoutMs),
-  }).catch(() => null);
+  const hasWarp = Boolean(getOutboundProxyUrl());
+  let res = null;
+  if (!hasWarp || Date.now() >= directCooldownUntil) {
+    res = await fetch(ANILIST_GQL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "User-Agent": UA,
+      },
+      body: payload,
+      signal: AbortSignal.timeout(timeoutMs),
+    }).catch(() => null);
+    if (hasWarp && (res?.status === 403 || res?.status === 429)) {
+      directCooldownUntil = Date.now() + (Number(res.headers.get("retry-after")) || 60) * 1000;
+    }
+  }
 
   if (!useWebFallback && res?.status === 429) {
     titleSearchRetryAt = Date.now() + (Number(res.headers.get("retry-after")) || 60) * 1000;
@@ -88,6 +98,20 @@ async function queryAniList(query, variables = {}, timeoutMs = 6000, useWebFallb
   if (res?.ok) {
     const json = await res.json();
     if (!json.errors?.length || json.data) return json.data;
+  }
+
+  // Fallback via Cloudflare WARP when VPS IP hits 403/429/timeout
+  if (hasWarp) {
+    const warpRes = await fetchViaWarp(ANILIST_GQL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: payload,
+      signal: AbortSignal.timeout(Math.max(timeoutMs, 5000)),
+    }).catch(() => null);
+    if (warpRes?.ok) {
+      const json = await warpRes.json().catch(() => null);
+      if (json && (!json.errors?.length || json.data)) return json.data;
+    }
   }
 
   // Fallback on 429 / error: AniList Web GraphQL (anilist.co/graphql)
@@ -256,38 +280,45 @@ function reanimeHomeCards(rows) {
 }
 
 async function backupHome() {
-  const [airingRes, seasonalRes, popularRes] = await Promise.all([
+  const [airingRes, seasonalRes, moviesRes, reanimeFeed] = await Promise.all([
     fetchJsonSafe("https://api.jikan.moe/v4/top/anime?filter=airing&limit=25&sfw=true", {}, 5000).catch(() => null),
     fetchJsonSafe("https://api.jikan.moe/v4/seasons/now?limit=25&sfw=true", {}, 5000).catch(() => null),
-    fetchJsonSafe("https://api.jikan.moe/v4/top/anime?filter=bypopularity&limit=25&sfw=true", {}, 5000).catch(() => null),
+    fetchJsonSafe("https://api.jikan.moe/v4/top/anime?type=movie&limit=25&sfw=true", {}, 5000).catch(() => null),
+    fetchJsonSafe("https://reanime.cz/api/v1/home", {}, 3500).catch(() => null),
   ]);
-  const [trending, seasonal, popular] = await resolveMalGroups(
+  const [trending, seasonal, jikanMovies] = await resolveMalGroups(
     (airingRes?.data || []).map(jikanToCard).filter(Boolean),
     (seasonalRes?.data || []).map(jikanToCard).filter(Boolean),
-    (popularRes?.data || []).map(jikanToCard).filter(Boolean),
+    (moviesRes?.data || []).map(jikanToCard).filter(Boolean),
   );
   if (trending.length) {
-    const pool = popular.length ? popular : trending;
+    const pool = seasonal.length ? seasonal : trending;
+    let movies = jikanMovies;
+    if (!movies.length) {
+      const reMovieRes = await fetchJsonSafe("https://reanime.cz/api/v1/search?format=MOVIE&limit=15", {}, 3500).catch(() => null);
+      movies = reanimeHomeCards(reMovieRes?.results);
+    }
+    if (!movies.length) movies = reanimeHomeCards(reanimeFeed?.new_on_site).filter(card => card.format === "MOVIE");
+    if (!movies.length) movies = pool.filter(card => card.format === "MOVIE");
     return {
       trending,
-      seasonal: seasonal.length ? seasonal : trending,
-      popular: pool,
+      seasonal: pool,
+      popular: [...trending].sort((a, b) => (b.popularity || 0) - (a.popularity || 0)),
       top: [...pool].sort((a, b) => (b.average_score || 0) - (a.average_score || 0)),
-      movies: pool.filter(card => card.format === "MOVIE"),
-      upcoming: [],
+      movies,
+      upcoming: reanimeHomeCards(reanimeFeed?.upcoming),
     };
   }
-  const feed = await fetchJsonSafe("https://reanime.cz/api/v1/home", {}, 3500).catch(() => null);
-  const reTrending = reanimeHomeCards(feed?.trending);
+  const reTrending = reanimeHomeCards(reanimeFeed?.trending);
   if (!reTrending.length) return null;
-  const latest = reanimeHomeCards(feed.latest_aired);
+  const latest = reanimeHomeCards(reanimeFeed.latest_aired);
   return {
     trending: reTrending,
     seasonal: latest.length ? latest : reTrending,
     popular: reTrending,
     top: [...reTrending].sort((a, b) => (b.average_score || 0) - (a.average_score || 0)),
-    movies: reanimeHomeCards(feed.new_on_site).filter(card => card.format === "MOVIE"),
-    upcoming: reanimeHomeCards(feed.upcoming),
+    movies: reanimeHomeCards(reanimeFeed.new_on_site).filter(card => card.format === "MOVIE"),
+    upcoming: reanimeHomeCards(reanimeFeed.upcoming),
   };
 }
 

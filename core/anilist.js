@@ -1,3 +1,5 @@
+import { fetchViaWarp } from "../proxy/_worker.js";
+
 const __name = (fn, _) => fn;
 
 var resolved = new Map();
@@ -63,7 +65,15 @@ async function fetchFromAniList(id) {
     body,
     signal: AbortSignal.timeout(4500),
   }).catch(() => null);
-  return await mediaFromResponse(res) ?? fetchFromAniListWeb(body);
+  const direct = await mediaFromResponse(res);
+  if (direct) return direct;
+  const warpRes = await fetchViaWarp("https://graphql.anilist.co", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body,
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => null);
+  return await mediaFromResponse(warpRes) ?? fetchFromAniListWeb(body);
 }
 
 async function fetchFromAnizip(id) {
