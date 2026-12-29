@@ -161,7 +161,10 @@ test("public master, VOD, live, signed child and segment cache policy",async t=>
   assert.match(await playlist("#EXTINF:5,\na.ts\n#EXT-X-ENDLIST"),/s-maxage=3600$/);
   assert.equal(await playlist("#EXTINF:5,\na.ts"),"no-store");
   assert.equal(await playlist("#EXTINF:5,\na.ts?token=abc\n#EXT-X-ENDLIST"),"no-store");
-  assert.match(await read("a.ts",Uint8Array.of(0x47,1,2),"video/mp2t"),/s-maxage=604800$/);
+  const ts = new Uint8Array(564);
+  ts[0] = ts[188] = ts[376] = 0x47;
+  assert.match(await read("a.ts",ts,"video/mp2t"),/s-maxage=604800$/);
+  assert.equal(await read("a.ts",Uint8Array.of(0x47,1,2),"video/mp2t"),"no-store");
   assert.match(await read("a.vtt","WEBVTT\n\n","text/vtt"),/s-maxage=2592000$/);
 });
 

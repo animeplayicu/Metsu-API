@@ -647,7 +647,10 @@ export function mediaCachePolicy(seconds, response, urls, now = Date.now(), brow
   const controls = ["cache-control","cdn-cache-control","cloudflare-cdn-cache-control"]
     .map(k => h.get(k) || "");
   const directives = controls.join(",");
-  if (/\b(?:no-store|private|no-cache)\b/i.test(directives)) return reject("upstream-restricted");
+  for (const restriction of ["no-store", "private", "no-cache"]) {
+    if (directives.split(",").some(v => v.trim().split("=")[0].trim().toLowerCase() === restriction))
+      return reject("upstream-restricted-" + restriction);
+  }
   const parsed = urls.filter(Boolean).map(value => new URL(value));
   const publicMedia = /(?:^|,)\s*public\s*(?:,|$)/i.test(controls[0]);
   // Only promote content-addressed public files with an explicit upstream lifetime.
@@ -678,7 +681,7 @@ export function mediaCachePolicy(seconds, response, urls, now = Date.now(), brow
     }
     seconds = Math.min(seconds, shared === Infinity ? client : shared);
   }
-  if (!(seconds > 0)) return reject("upstream-expired");
+  if (!(seconds > 0)) return reject(age ? "upstream-expired-aged" : "upstream-expired");
   for (const url of parsed) {
     if (/\.(?:key|bin)$/i.test(url.pathname) || url.username || url.password) return reject("sensitive");
     let signed = false, expires = false;
@@ -708,6 +711,18 @@ export const proxyDiagnostic = response => diagnostics.get(response);
 const upstreamErrors = new WeakSet();
 export function isUpstreamError(response) {
   return upstreamErrors.has(response);
+}
+
+// A file extension, MIME type or a single sync byte cannot establish TS framing.
+function tsPrefix(bytes) {
+  return bytes.length >= 564 && bytes[0] === 0x47 && bytes[188] === 0x47 && bytes[376] === 0x47;
+}
+
+function fragmentPrefix(bytes) {
+  if (bytes.length < 12) return false;
+  const size = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
+  const type = String.fromCharCode(...bytes.subarray(4, 8));
+  return size >= 12 && size <= bytes.length && ["styp","moof","ftyp","sidx"].includes(type);
 }
 
 async function handleRequest(request, env = {}, ctx = null, diagnostic = {}) {
@@ -1325,7 +1340,12 @@ async function handleRequest(request, env = {}, ctx = null, diagnostic = {}) {
         const value = upstreamResponse.headers.get(name);
         if (value) headers.set(name, value);
       }
-      const tsPolicy = policy(604800, 86400, true);
+      // Don't stall playback waiting for additional upstream chunks.
+      const length = headers.get("Content-Length");
+      const framed = tsPrefix(first.value) && (length === null ||
+        (Number(length) >= first.value.length && Number(length) % 188 === 0));
+      if (!framed) diagnostic.reason = first.value.length < 564 ? "short-prefix" : "invalid-ts";
+      const tsPolicy = framed ? policy(604800, 86400, true) : "no-store";
       for (const name of ["Cache-Control", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"])
         headers.set(name, tsPolicy);
       return new Response(stream, { headers });
@@ -1611,8 +1631,7 @@ async function handleRequest(request, env = {}, ctx = null, diagnostic = {}) {
 
   const responseHeaders = new Headers(corsHeaders);
   // Generic binary MIME is common for TS. One leading G alone is insufficient.
-  const verifiedTs = segmentBytes.length >= 3 * 188 && segmentBytes[0] === 0x47 &&
-    segmentBytes[188] === 0x47 && segmentBytes[376] === 0x47;
+  const verifiedTs = tsPrefix(segmentBytes) && segmentBytes.length % 188 === 0;
   if (isTs || verifiedTs || segmentBytes[0] === 0x47) {
     responseHeaders.set("Content-Type", "video/mp2t");
   } else if (rawContentType) {
@@ -1625,11 +1644,10 @@ async function handleRequest(request, env = {}, ctx = null, diagnostic = {}) {
   responseHeaders.set("Accept-Ranges", "bytes");
 
   diagnostic.reason ||= "unrecognized-media";
-  const isSegmentMedia = !/\.(?:key|bin)$/i.test(targetUrl.pathname) && (
-    verifiedTs ||
-    /\.(?:ts|m4s|mp4|aac|png|webp|jpg|jpeg)$/i.test(targetUrl.pathname) ||
-    /^(?:video\/(?:mp2t|iso\.segment|mp4)|audio\/|image\/(?:png|webp|jpeg)|application\/octet-stream|binary\/octet-stream)\b/i.test(rawContentType)
-  );
+  const isSegmentMedia = verifiedTs || fragmentPrefix(segmentBytes);
+  if (!isSegmentMedia && !diagnostic.reason.startsWith("request-")) {
+    diagnostic.reason = segmentBytes[0] === 0x47 ? "invalid-ts" : "unverified-media";
+  }
   const edgeCacheSetting = segmentBytes.length && isSegmentMedia &&
     !/text\/html|application\/json|mpegurl/i.test(rawContentType)
     ? policy(604800, 86400, true) : "no-store";

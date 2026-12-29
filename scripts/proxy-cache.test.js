@@ -44,6 +44,30 @@ test("Pam diagnostics stay internal and distinguish restricted from eligible TS"
   assert.doesNotMatch(JSON.stringify([...first.headers]),/secret-path|eligible/);
   control="private";
   const second=await proxy.fetch(request,{});
-  assert.deepEqual(proxyDiagnostic(second),{provider:"pam",reason:"upstream-restricted"});
+  assert.deepEqual(proxyDiagnostic(second),{provider:"pam",reason:"upstream-restricted-private"});
   assert.equal(second.headers.get("cache-control"),"no-store");
+});
+
+test("fragment headers, misleading MIME and upstream restrictions", async t => {
+  let bytes = Uint8Array.of(0,0,0,16,115,116,121,112,109,115,100,104,0,0,0,0);
+  let control = "public, max-age=600";
+  t.mock.method(globalThis, "fetch", async () => new Response(bytes, {
+    headers: {"content-type":"application/octet-stream","cache-control":control}
+  }));
+  const run = () => proxy.fetch(new Request("http://localhost:3000/proxy?url=https%3A%2F%2Fmedia.example%2Fa.m4s", {
+    headers: {Origin:"http://localhost:3000"}
+  }), {});
+  const {proxyDiagnostic} = await import("../proxy/_worker.js");
+  assert.match((await run()).headers.get("cache-control"), /s-maxage=600$/);
+  for (const directive of ["no-cache","private","no-store"]) {
+    control = "public, " + directive;
+    const r = await run();
+    assert.equal(r.headers.get("cache-control"), "no-store");
+    assert.equal(proxyDiagnostic(r).reason, "upstream-restricted-" + directive);
+  }
+  control = "public, max-age=600";
+  bytes[3] = 99;
+  assert.equal((await run()).headers.get("cache-control"), "no-store");
+  bytes = new TextEncoder().encode("Gateway error");
+  assert.equal((await run()).headers.get("cache-control"), "no-store");
 });
