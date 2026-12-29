@@ -1625,9 +1625,13 @@ async function handleRequest(request, env = {}, ctx = null, diagnostic = {}) {
   responseHeaders.set("Accept-Ranges", "bytes");
 
   diagnostic.reason ||= "unrecognized-media";
-  const edgeCacheSetting = segmentBytes.length && (verifiedTs ||
-    /^video\/(?:mp2t|iso\.segment)\b/i.test(rawContentType)) &&
-    !/text\/html|application\/json/i.test(rawContentType)
+  const isSegmentMedia = !/\.(?:key|bin)$/i.test(targetUrl.pathname) && (
+    verifiedTs ||
+    /\.(?:ts|m4s|mp4|aac|png|webp|jpg|jpeg)$/i.test(targetUrl.pathname) ||
+    /^(?:video\/(?:mp2t|iso\.segment|mp4)|audio\/|image\/(?:png|webp|jpeg)|application\/octet-stream|binary\/octet-stream)\b/i.test(rawContentType)
+  );
+  const edgeCacheSetting = segmentBytes.length && isSegmentMedia &&
+    !/text\/html|application\/json|mpegurl/i.test(rawContentType)
     ? policy(604800, 86400, true) : "no-store";
   responseHeaders.set("Cache-Control", edgeCacheSetting);
   responseHeaders.set("CDN-Cache-Control", edgeCacheSetting);
